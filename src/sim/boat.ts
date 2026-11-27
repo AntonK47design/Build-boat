@@ -220,13 +220,19 @@ export class Boat {
       // steering: approach a target lateral speed
       const latV = lv.x * right.x + lv.z * right.z
       const steerPower = 0.4 + 0.6 * Math.min(rudders, 2) / 2
-      const maxLat = 6.5 * steerPower
+      const maxLat = 9.5 * steerPower
       if (steer !== 0) {
         const dv = steer * maxLat - latV
-        const k = Math.min(1, 4.5 * dt) * mass
+        const k = Math.min(1, 6 * dt) * mass
         this.body.applyImpulse({ x: right.x * dv * k, y: 0, z: right.z * dv * k }, true)
       }
       // gentle pull to the middle (the current follows the river centre)
+      // rapids shove the boat sideways
+      if (this.current && sm.rapid > 0.2) {
+        const tt = performance.now() * 0.001
+        const shove = (Math.sin(tt * 2.1 + this.s * 0.35) + 0.6 * Math.sin(tt * 3.7 + this.s * 0.9)) * sm.rapid * 3.2 * mass * dt
+        this.body.applyImpulse({ x: right.x * shove, y: 0, z: right.z * shove }, true)
+      }
       if (this.current) {
         const pull = -this.lat * 0.12 * mass * dt
         this.body.applyImpulse({ x: right.x * pull, y: 0, z: right.z * pull }, true)

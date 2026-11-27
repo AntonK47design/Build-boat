@@ -1,10 +1,12 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import type { WorldSpec } from './level'
+import { densify, type WorldSpec } from './level'
 import { RAPIER, type Physics } from '../sim/physics'
 import { numberPlate, rng } from '../render/textures'
 
 const DOCK_WIDTH = 30
+/** Global pace of the river (1 = values in level.ts). */
+export const SPEED_SCALE = 1.75
 const HARBOR_WIDTH = 40
 
 export interface RiverSample { x: number; z: number; th: number; w: number; lvl: number; cur: number; rapid: number }
@@ -24,6 +26,7 @@ export class River {
   readonly dockS = -14
 
   constructor(public spec: WorldSpec) {
+    densify(spec)
     this.sMin = -spec.dockLength
     let acc = 0
     for (const sec of spec.sections) {
@@ -48,7 +51,7 @@ export class River {
         const sec = spec.sections[k]
         const ls = s - this.sectionStarts[k]
         w = sec.width
-        cur = sec.current
+        cur = sec.current * SPEED_SCALE
         for (const nr of sec.narrows ?? []) if (ls >= nr.at && ls < nr.at + nr.len) w = nr.width
         for (const rp2 of sec.rapids ?? []) if (ls >= rp2.at && ls < rp2.at + rp2.len) { rp = 1; cur *= 1.45 }
         for (const c of sec.curves ?? []) if (ls >= c.at && ls < c.at + c.len) dth = (c.angle * Math.PI / 180) / c.len
@@ -60,7 +63,7 @@ export class River {
         w = HARBOR_WIDTH
         cur = Math.max(0.4, 2.5 - (s - this.harborStart) * 0.12)
       } else {
-        cur = s < -30 ? 0 : (s + 30) / 30 * spec.sections[0].current
+        cur = s < -24 ? 0 : Math.min(1, (s + 24) / 20) * spec.sections[0].current * SPEED_SCALE
       }
       wT.push(w)
       curT.push(cur)

@@ -801,6 +801,7 @@ export class Game {
 
   private updateCamera(dt: number, snap = false) {
     const cam = this.stage.camera
+    if (!this.ride && cam.fov !== 55) { cam.fov = 55; cam.updateProjectionMatrix() }
     const portrait = this.stage.aspect < 1
     const desired = new THREE.Vector3()
     const look = new THREE.Vector3()
@@ -822,13 +823,17 @@ export class Game {
       const p = this.ride.visual.group.position
       const tan = this.river.tangent(this.ride.boat.s + 3)
       const dims = plateDims(this.save)
-      const dist = (10 + dims[1] * 0.4) * (portrait ? 1.55 : 1)
-      const height = (5.5 + dims[1] * 0.2) * (portrait ? 1.45 : 1)
+      const lv = this.ride.boat.body.linvel()
+      const speed = Math.hypot(lv.x, lv.z)
+      const dist = (10 + dims[1] * 0.4 + speed * 0.35) * (portrait ? 1.5 : 1)
+      const height = (5.5 + dims[1] * 0.2 + speed * 0.15) * (portrait ? 1.4 : 1)
+      const fov = 55 + Math.min(14, speed * 1.1)
+      if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 3); cam.updateProjectionMatrix() }
       desired.copy(p).addScaledVector(tan, -dist).add(new THREE.Vector3(0, height, 0))
       // stay above the water upstream of a waterfall
       const camS = this.ride.boat.s - dist
       desired.y = Math.max(desired.y, this.river.levelAt(camS) + height * 0.8)
-      look.copy(p).addScaledVector(tan, portrait ? 9 : 6).add(new THREE.Vector3(0, 0.5, 0))
+      look.copy(p).addScaledVector(tan, (portrait ? 9 : 6) + speed * 0.5).add(new THREE.Vector3(0, 0.5, 0))
       if (this.ride.shake > 0) {
         this.ride.shake = Math.max(0, this.ride.shake - dt * 1.5)
         desired.add(new THREE.Vector3((Math.random() - 0.5) * this.ride.shake, (Math.random() - 0.5) * this.ride.shake, 0))

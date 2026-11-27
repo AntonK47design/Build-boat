@@ -112,3 +112,55 @@ export const WORLD1: WorldSpec = {
 }
 
 export const WORLDS: WorldSpec[] = [WORLD1]
+
+/**
+ * Adds a fixed, seeded set of extra rocks and logs so every section is busy.
+ * Deterministic: identical for every player (leaderboards stay fair).
+ * Difficulty grows with the section index; a passable gap is always left.
+ */
+/** Is there a gap of at least 6.5 m around river position `at`? (logs ignored: they move) */
+function passable(obs: ObstacleSpec[], at: number, w: number) {
+  const blocks: [number, number][] = []
+  for (const o of obs) {
+    if (o.type !== 'rock' || Math.abs(o.at - at) > 4) continue
+    const lat = o.lat * (w / 2 - 1)
+    blocks.push([lat - o.r, lat + o.r])
+  }
+  blocks.sort((a, b) => a[0] - b[0])
+  let edge = -w / 2, best = 0
+  for (const [a, b] of blocks) { best = Math.max(best, a - edge); edge = Math.max(edge, b) }
+  best = Math.max(best, w / 2 - edge)
+  return best >= 6.5
+}
+
+export function densify(spec: WorldSpec) {
+  if ((spec as { _dense?: boolean })._dense) return
+  ;(spec as { _dense?: boolean })._dense = true
+  let seed = 1234 + spec.id * 97
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 }
+  spec.sections.forEach((sec, k) => {
+    const step = Math.max(6, 11 - k * 0.5) // denser further down
+    const taken = sec.obstacles.map((o) => o.at)
+    const fall = sec.waterfall?.at
+    for (let at = 7; at < sec.length - 4; at += step * (0.8 + rnd() * 0.4)) {
+      if (taken.some((t) => Math.abs(t - at) < 4.5)) continue
+      if (fall !== undefined && Math.abs(fall - at) < 7) continue
+      const w = (sec.narrows ?? []).find((n) => at >= n.at - 6 && at < n.at + n.len + 6)?.width ?? sec.width
+      const r = rnd()
+      const cand: ObstacleSpec[] = []
+      if (r < 0.22 + k * 0.03) {
+        cand.push(log(at, (rnd() - 0.5) * 0.4, 0.35 + rnd() * 0.2, 0.8 + k * 0.1 + rnd() * 0.4, 4 + Math.round(rnd() * 2)))
+      } else if (r < 0.55 && k >= 2 && w >= 15) {
+        // rock pair with a gap
+        const gap = (rnd() - 0.5) * 0.8
+        cand.push(rock(at, Math.max(-0.85, gap - 0.55), 1 + rnd() * 0.4), rock(at, Math.min(0.85, gap + 0.55), 1 + rnd() * 0.4))
+      } else {
+        cand.push(rock(at, (rnd() - 0.5) * 1.6, 1 + rnd() * 0.5))
+      }
+      if (!passable(sec.obstacles.concat(cand), at, w)) continue
+      sec.obstacles.push(...cand)
+      taken.push(at)
+    }
+    for (const o of sec.obstacles) if (o.type === 'log') o.speed *= 1.5
+  })
+}
