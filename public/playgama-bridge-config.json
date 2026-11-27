@@ -133,6 +133,10 @@
       "name": "Glacier harbor"
     },
     {
+      "id": "harbor_4",
+      "name": "Volcano harbor"
+    },
+    {
       "id": "rescued_100",
       "name": "100 animals rescued"
     },

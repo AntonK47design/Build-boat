@@ -11,7 +11,7 @@ export interface DailyState { rewards: string[]; day: number; claimable: string 
 export interface TaskInfo { id: string; type: string; progress: number; amount: number; completed: boolean; claimed: boolean; gold: number }
 export interface AchInfo { id: string; unlocked: boolean }
 
-export const ACHIEVEMENTS = ['first_ride', 'harbor_1', 'harbor_2', 'harbor_3', 'rescued_100', 'rescued_1000', 'rescued_10000', 'boat_100', 'harbor_no_block_loss', 'harbor_8_animals']
+export const ACHIEVEMENTS = ['first_ride', 'harbor_1', 'harbor_2', 'harbor_3', 'harbor_4', 'rescued_100', 'rescued_1000', 'rescued_10000', 'boat_100', 'harbor_no_block_loss', 'harbor_8_animals']
 
 /** What a daily reward id grants. */
 export function dailyReward(id: string): { gold?: number; blocks?: Partial<Record<BlockId, number>>; animal?: 'chicks'; color?: number } {

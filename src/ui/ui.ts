@@ -2,7 +2,7 @@ import { icon, blockIcon } from './icons'
 import { t, fmt, LANGUAGES, setLanguage, lang } from '../i18n'
 import type { Game } from '../core/game'
 import {
-  ANIMALS, ANIMAL_ORDER, BLOCKS, BLOCK_ORDER, BLOCK_DISPLAY, FIRST_SPECIAL_COLOR, CAPTAIN_CRATE_COOLDOWN_MS, COLORS, SHIPYARD_SIZES, UPGRADES, budgetForLevel, hullMultiplier, magnetRange,
+  ANIMALS, ANIMAL_ORDER, BLOCKS, BLOCK_ORDER, BLOCK_DISPLAY, FIRST_SPECIAL_COLOR, CAPTAIN_CRATE_COOLDOWN_MS, COLORS, SHIPYARD_SIZES, UPGRADES, budgetForLevel, hullMultiplier, magnetRange, rareChance,
   type AnimalId, type BlockId,
 } from '../config/data'
 import { blockBudget, canUse, isAvailable, owned, persist, plateDims } from '../core/save'
@@ -17,7 +17,7 @@ import { audio } from '../audio/audio'
 type Screen = 'dock' | 'build' | 'board' | 'ride' | 'test' | 'result' | 'harbor'
 type ModalKind = 'shop' | 'settings' | 'animals' | 'pause' | 'templates' | 'colors' | 'worlds' | 'meta' | null
 
-const animalColor: Record<AnimalId, string> = { penguin: '#2b2f3a', cat: '#f0a04b', frog: '#5aa840', turtle: '#4f8a4a', chicks: '#e8b820' }
+const animalColor: Record<AnimalId, string> = { penguin: '#2b2f3a', cat: '#f0a04b', frog: '#5aa840', turtle: '#4f8a4a', chicks: '#e8b820', hamster: '#d8902e' }
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0')
 
 export class UI {
@@ -471,8 +471,8 @@ export class UI {
       cards = UPGRADES.map((u) => {
         const lvl = s.upgrades[u.id]
         const cost = upgradeCost(s, u)
-        const val = u.id === 'shipyard' ? SHIPYARD_SIZES[lvl].join('×') : u.id === 'budget' ? budgetForLevel(lvl) : u.id === 'hull' ? Math.round((hullMultiplier(lvl) - 1) * 100) : magnetRange(lvl)
-        return `<div class="card">${icon(u.id === 'shipyard' ? 'hammer' : u.id === 'budget' ? 'folder' : u.id === 'hull' ? 'heart' : 'star')}
+        const val = u.id === 'shipyard' ? SHIPYARD_SIZES[lvl].join('×') : u.id === 'budget' ? budgetForLevel(lvl) : u.id === 'hull' ? Math.round((hullMultiplier(lvl) - 1) * 100) : u.id === 'chestLuck' ? Math.round(rareChance(lvl) * 100) : magnetRange(lvl)
+        return `<div class="card">${icon(u.id === 'shipyard' ? 'hammer' : u.id === 'budget' ? 'folder' : u.id === 'hull' ? 'heart' : u.id === 'chestLuck' ? 'chest' : 'star')}
           <h3>${t('u_' + u.id)}</h3><p>${t('ud_' + u.id, { v: val })}</p><div class="stats">${t('level', { n: `${lvl}/${u.levels}` })}</div>
           ${cost === null ? `<button disabled>${t('max')}</button>` : `<button class="primary" data-a="upgrade" data-v="${u.id}" ${s.gold < cost ? 'disabled' : ''}>${t('buy')} ${icon('coin')}${fmt(cost)}</button>`}</div>`
       }).join('')
@@ -504,7 +504,7 @@ export class UI {
   }
 
   private animalsHtml() {
-    const phase2 = ['hamster']
+    const phase2: string[] = []
     const cards = ANIMAL_ORDER.map((a) => {
       const has = this.s.animals.includes(a)
       return `<div class="card ${has ? '' : 'locked'}">

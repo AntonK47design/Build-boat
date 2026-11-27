@@ -16,7 +16,7 @@ export interface SaveData {
   inventory: Partial<Record<BlockId, number>>
   unlockedParts: BlockId[]
   animals: AnimalId[]
-  upgrades: { shipyard: number; budget: number; hull: number; magnetRange: number }
+  upgrades: { shipyard: number; budget: number; hull: number; magnetRange: number; chestLuck: number }
   boat: Blueprint
   slots: (Blueprint | null)[]
   bestSection: Record<number, number> // world -> best section reached
@@ -41,7 +41,7 @@ export function defaultSave(): SaveData {
     inventory: { wood: 22, plank: 10, seat: 2, rudder: 1 },
     unlockedParts: ['seat', 'rudder'],
     animals: ['penguin'],
-    upgrades: { shipyard: 0, budget: 0, hull: 0, magnetRange: 0 },
+    upgrades: { shipyard: 0, budget: 0, hull: 0, magnetRange: 0, chestLuck: 0 },
     boat: TEMPLATES[0].make(),
     slots: [null, null, null],
     bestSection: {},

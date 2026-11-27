@@ -30,6 +30,7 @@ export interface BoatStats {
   buoyancy: number
   weight: number
   seats: number
+  cages: number
   rudders: number
   motors: number
   rockets: number
@@ -39,7 +40,7 @@ export interface BoatStats {
 }
 
 export function stats(bp: Blueprint): BoatStats {
-  const s: BoatStats = { blocks: 0, buoyancy: 0, weight: 0, seats: 0, rudders: 0, motors: 0, rockets: 0, balloons: 0, magnets: 0, deckSpots: 0 }
+  const s: BoatStats = { blocks: 0, buoyancy: 0, weight: 0, seats: 0, cages: 0, rudders: 0, motors: 0, rockets: 0, balloons: 0, magnets: 0, deckSpots: 0 }
   const occ = new Set(bp.blocks.map((b) => key(b[0], b[1], b[2])))
   for (const b of bp.blocks) {
     const d = BLOCKS[typeOf(b)]
@@ -47,6 +48,7 @@ export function stats(bp: Blueprint): BoatStats {
     s.buoyancy += d.buoyancy
     s.weight += d.weight
     if (d.id === 'seat') s.seats++
+    if (d.id === 'cage') s.cages++
     if (d.id === 'rudder') s.rudders++
     if (d.id === 'motor') s.motors++
     if (d.id === 'rocket') s.rockets++

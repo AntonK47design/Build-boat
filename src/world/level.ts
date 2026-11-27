@@ -12,6 +12,8 @@ export type ObstacleSpec =
   | { type: 'floe'; at: number; lat: number; r: number; amp: number; speed: number } // ice floe, cannon can break it
   | { type: 'icicle'; at: number; lat: number; period: number; offset: number } // falls from an ice arch
   | { type: 'ramp'; at: number; lat: number; width: number } // slippery ice ramp, launches the boat
+  | { type: 'geyser'; at: number; lat: number; r: number; period: number; offset: number } // lava spatter, sets wood on fire
+  | { type: 'fireball'; at: number; lat: number; period: number; offset: number } // lobbed from the bank, lands on a warning ring
 
 export interface CoinTrail { at: number; len: number; lat0: number; lat1: number; n: number }
 
@@ -30,7 +32,11 @@ export interface SectionSpec {
 export interface WorldSpec {
   id: number
   palette: { water: number; deep: number; grass: number; sand: number; sky: number; fog: number; tree: number }
-  trees?: 'round' | 'jungle' | 'pine'
+  trees?: 'round' | 'jungle' | 'pine' | 'dead'
+  /** Rock colour and damage multiplier (obsidian rocks are sharp). */
+  rocks?: { color: number; damage: number }
+  /** Ice melts, blocks can burn. */
+  heat?: boolean
   dockLength: number
   harborLength: number
   sections: SectionSpec[]
@@ -45,6 +51,8 @@ const whirl = (at: number, lat: number, r = 3.6): ObstacleSpec => ({ type: 'whir
 const floe = (at: number, lat = 0, r = 1.9, amp = 0.35, speed = 0.4): ObstacleSpec => ({ type: 'floe', at, lat, r, amp, speed })
 const icicle = (at: number, lat: number, period = 2.6, offset = 0): ObstacleSpec => ({ type: 'icicle', at, lat, period, offset })
 const ramp = (at: number, lat: number, width = 5): ObstacleSpec => ({ type: 'ramp', at, lat, width })
+const geyser = (at: number, lat: number, period = 3.2, offset = 0, r = 1.8): ObstacleSpec => ({ type: 'geyser', at, lat, r, period, offset })
+const fireball = (at: number, lat: number, period = 3, offset = 0): ObstacleSpec => ({ type: 'fireball', at, lat, period, offset })
 const coins = (at: number, len: number, lat0: number, lat1: number, n = 6): CoinTrail => ({ at, len, lat0, lat1, n })
 
 export const WORLD1: WorldSpec = {
@@ -267,7 +275,80 @@ export const WORLD3: WorldSpec = {
   ],
 }
 
-export const WORLDS: WorldSpec[] = [WORLD1, WORLD2, WORLD3]
+export const WORLD4: WorldSpec = {
+  id: 4,
+  palette: { water: 0x6fa0aa, deep: 0x2e5260, grass: 0x4a3d3a, sand: 0x6e5a50, sky: 0xe9a47c, fog: 0xd8957a, tree: 0x2a2224 },
+  trees: 'dead',
+  rocks: { color: 0x2b2233, damage: 1.5 },
+  heat: true,
+  dockLength: 45,
+  harborLength: 60,
+  sections: [
+    {
+      length: 65, width: 18, current: 5.0,
+      obstacles: [geyser(20, -0.3, 3.4, 0), rock(32, 0.45), geyser(44, 0.35, 3.4, 1.7), rock(56, -0.4)],
+      coins: [coins(10, 10, 0, 0, 4), coins(46, 10, -0.5, -0.5, 4)],
+    },
+    {
+      length: 65, width: 17, current: 5.2,
+      curves: [{ at: 15, len: 30, angle: -24 }],
+      obstacles: [fireball(18, 0, 3, 0), fireball(30, -0.4, 3, 1), rock(40, 0.4), fireball(48, 0.35, 3, 2), geyser(58, 0, 3.2, 0.6)],
+      coins: [coins(14, 10, 0.5, 0.5, 4), coins(50, 8, -0.5, -0.5, 3)],
+    },
+    {
+      length: 70, width: 18, current: 5.4,
+      obstacles: [rock(14, -0.3, 1.5), rock(14, 0.45, 1.3), geyser(26, 0, 3, 0), rock(36, -0.45), fireball(46, 0.3, 2.8, 0.5), geyser(56, -0.35, 3, 1.5), rock(64, 0.4)],
+      coins: [coins(22, 8, 0.6, 0.6, 3), coins(48, 12, -0.3, 0.3, 5)],
+    },
+    {
+      length: 70, width: 16, current: 5.6,
+      waterfall: { at: 46, drop: 3.5 },
+      obstacles: [geyser(12, 0.3, 3, 0), geyser(12, -0.35, 3, 1.5), fireball(26, 0, 2.6, 0.3), rock(36, 0.4), fireball(56, -0.3, 2.6, 1.1), geyser(64, 0.2, 2.8, 0)],
+      coins: [coins(28, 10, 0, 0, 4), coins(48, 8, 0, 0, 3)],
+    },
+    {
+      length: 70, width: 16, current: 5.8,
+      curves: [{ at: 10, len: 30, angle: 30 }],
+      obstacles: [fireball(12, -0.3, 2.5, 0), fireball(12, 0.3, 2.5, 1.25), geyser(26, 0, 2.8, 0.4), rock(34, -0.45), rock(34, 0.45), fireball(46, 0, 2.5, 0.6), geyser(58, -0.3, 2.8, 1.4), rock(66, 0.3)],
+      coins: [coins(18, 6, 0, 0, 3), coins(50, 12, 0.5, -0.5, 5)],
+    },
+    {
+      length: 75, width: 15, current: 6.0,
+      rapids: [{ at: 6, len: 24 }],
+      waterfall: { at: 52, drop: 4 },
+      obstacles: [geyser(10, 0.35, 2.6, 0), geyser(18, -0.35, 2.6, 1.3), rock(26, 0.1, 1.2), fireball(36, -0.3, 2.4, 0.5), fireball(44, 0.3, 2.4, 1.7), geyser(64, 0, 2.6, 0.7)],
+      coins: [coins(6, 20, 0, 0, 7), coins(54, 10, 0, 0, 4)],
+    },
+    {
+      length: 75, width: 15, current: 6.2,
+      curves: [{ at: 20, len: 35, angle: -36 }],
+      obstacles: [rock(10, -0.4), rock(10, 0.4), fireball(20, 0, 2.3, 0), geyser(30, 0.35, 2.5, 0.5), geyser(30, -0.35, 2.5, 1.75), fireball(44, 0.3, 2.3, 1), rock(54, -0.3, 1.2), fireball(64, -0.2, 2.3, 0.4), geyser(70, 0.3, 2.5, 0)],
+      coins: [coins(14, 10, 0, 0, 4), coins(46, 14, -0.5, 0.5, 6)],
+    },
+    {
+      length: 75, width: 13, current: 6.5,
+      narrows: [{ at: 15, len: 30, width: 10 }],
+      obstacles: [geyser(10, 0, 2.4, 0), fireball(20, 0.3, 2.2, 0.4), fireball(30, -0.3, 2.2, 1.5), fireball(40, 0.2, 2.2, 0.9), geyser(54, -0.35, 2.4, 1), rock(62, 0.4), geyser(70, 0.1, 2.4, 0.2)],
+      coins: [coins(15, 30, 0, 0, 9), coins(56, 8, 0.5, 0.5, 3)],
+    },
+    {
+      length: 80, width: 14, current: 6.8,
+      rapids: [{ at: 8, len: 24 }],
+      waterfall: { at: 46, drop: 4.5 },
+      obstacles: [fireball(10, -0.3, 2.1, 0), fireball(16, 0.3, 2.1, 1), geyser(26, 0, 2.3, 0.2), rock(34, -0.4, 1.2), geyser(58, 0.35, 2.3, 0.4), geyser(58, -0.35, 2.3, 1.5), fireball(70, 0, 2.1, 0.6)],
+      coins: [coins(8, 20, 0.5, -0.5, 7), coins(50, 8, 0, 0, 3)],
+    },
+    {
+      length: 80, width: 13, current: 7.2,
+      narrows: [{ at: 6, len: 20, width: 10 }],
+      waterfall: { at: 70, drop: 6 },
+      obstacles: [geyser(8, 0.3, 2.2, 0), geyser(16, -0.3, 2.2, 1.1), fireball(26, 0, 2, 0.5), rock(34, 0.4, 1.2), fireball(42, -0.3, 2, 1.4), geyser(52, 0.2, 2.2, 0.3), fireball(60, 0.35, 2, 0.9), rock(64, -0.35)],
+      coins: [coins(8, 16, 0, 0, 6), coins(40, 12, -0.4, 0.4, 5), coins(72, 8, 0, 0, 3)],
+    },
+  ],
+}
+
+export const WORLDS: WorldSpec[] = [WORLD1, WORLD2, WORLD3, WORLD4]
 
 /**
  * Adds a fixed, seeded set of extra rocks and logs so every section is busy.
@@ -281,7 +362,7 @@ function passable(obs: ObstacleSpec[], at: number, w: number) {
     if (Math.abs(o.at - at) > 5) continue
     if (o.type === 'rock') { const lat = o.lat * (w / 2 - 1); blocks.push([lat - o.r, lat + o.r]) }
     else if (o.type === 'whirl') { const lat = o.lat * (w / 2 - 1); blocks.push([lat - o.r * 1.3, lat + o.r * 1.3]) }
-    else if (o.type === 'croc' || o.type === 'swing' || o.type === 'floe' || o.type === 'icicle' || o.type === 'ramp') return false
+    else if (o.type === 'croc' || o.type === 'swing' || o.type === 'floe' || o.type === 'icicle' || o.type === 'ramp' || o.type === 'geyser' || o.type === 'fireball') return false
   }
   blocks.sort((a, b) => a[0] - b[0])
   let edge = -w / 2, best = 0

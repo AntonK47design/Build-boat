@@ -4,7 +4,7 @@
 export type BlockId =
   | 'wood' | 'plank' | 'foam' | 'stone' | 'rubber'
   | 'seat' | 'rudder' | 'motor' | 'rocket' | 'balloon' | 'magnet'
-  | 'metal' | 'cannon' | 'ice' | 'gold' | 'shield'
+  | 'metal' | 'cannon' | 'ice' | 'gold' | 'shield' | 'obsidian' | 'cage'
 
 export type UnlockReq =
   | { kind: 'start' }
@@ -44,14 +44,16 @@ export const BLOCKS: Record<BlockId, BlockDef> = {
   cannon:  { id: 'cannon',  kind: 'part', hp: 60, weight: 8, buoyancy: 6, height: 1, price: 50, unlockPrice: 800, maxPerBoat: 4, unlock: { kind: 'harbor', world: 1 }, rotatable: true, color: 0x3d4450 },
   ice:     { id: 'ice',     kind: 'material', hp: 50, weight: 3, buoyancy: 10, height: 1, price: 15, unlockPrice: 0, maxPerBoat: Infinity, unlock: { kind: 'harbor', world: 2 }, rotatable: false, color: 0xbfeaff },
   gold:    { id: 'gold',    kind: 'material', hp: 60, weight: 10, buoyancy: 10, height: 1, price: 200, unlockPrice: 0, maxPerBoat: Infinity, unlock: { kind: 'harbor', world: 3 }, rotatable: false, color: 0xffc928 },
+  obsidian: { id: 'obsidian', kind: 'material', hp: 150, weight: 8, buoyancy: 10, height: 1, price: 40, unlockPrice: 0, maxPerBoat: Infinity, unlock: { kind: 'harbor', world: 3 }, rotatable: false, color: 0x3a2f45 },
+  cage:    { id: 'cage',    kind: 'part', hp: 80, weight: 6, buoyancy: 6, height: 1, price: 60, unlockPrice: 2500, maxPerBoat: 2, unlock: { kind: 'harbor', world: 3 }, rotatable: false, color: 0xc0c6cf },
   shield:  { id: 'shield',  kind: 'part', hp: 40, weight: 5, buoyancy: 6, height: 1, price: 60, unlockPrice: 1200, maxPerBoat: 2, unlock: { kind: 'harbor', world: 2 }, rotatable: false, color: 0x47b6e6 },
   magnet:  { id: 'magnet',  kind: 'part', hp: 40, weight: 4, buoyancy: 5, height: 1, price: 60, unlockPrice: 350, maxPerBoat: 2, unlock: { kind: 'section', world: 1, section: 9 }, rotatable: false, color: 0xd23b3b },
 }
 
 /** Index order is stored in blueprints: only ever append. */
-export const BLOCK_ORDER: BlockId[] = ['wood', 'plank', 'foam', 'stone', 'rubber', 'seat', 'rudder', 'motor', 'rocket', 'balloon', 'magnet', 'metal', 'cannon', 'ice', 'gold', 'shield']
+export const BLOCK_ORDER: BlockId[] = ['wood', 'plank', 'foam', 'stone', 'rubber', 'seat', 'rudder', 'motor', 'rocket', 'balloon', 'magnet', 'metal', 'cannon', 'ice', 'gold', 'shield', 'obsidian', 'cage']
 /** Order shown in shop and block bar. */
-export const BLOCK_DISPLAY: BlockId[] = ['wood', 'plank', 'foam', 'stone', 'rubber', 'metal', 'ice', 'gold', 'seat', 'rudder', 'motor', 'rocket', 'balloon', 'magnet', 'cannon', 'shield']
+export const BLOCK_DISPLAY: BlockId[] = ['wood', 'plank', 'foam', 'stone', 'rubber', 'metal', 'ice', 'gold', 'obsidian', 'seat', 'rudder', 'motor', 'rocket', 'balloon', 'magnet', 'cannon', 'shield', 'cage']
 
 /** Extra upward force per balloon (independent of water). */
 export const BALLOON_LIFT = 6
@@ -70,6 +72,16 @@ export const SHIELD_POOL = 50
 /** +1 % gold per gold block, capped. */
 export const GOLD_BLOCK_BONUS = 0.01
 export const GOLD_BLOCK_MAX = 0.1
+/** Volcano: fire & heat */
+export const FIREPROOF: BlockId[] = ['obsidian']
+export const HEAT_RESISTANT: BlockId[] = ['obsidian', 'metal', 'stone', 'cannon', 'cage']
+export const FLAMMABLE: BlockId[] = ['wood', 'plank', 'foam', 'seat', 'rudder', 'balloon', 'rubber']
+export const BURN_DPS = 6
+export const BURN_TIME = 4
+export const GEYSER_DPS = 10
+export const FIREBALL_DAMAGE = 30
+export const ICE_MELT_DPS = 3
+export const CAGE_SLOTS = 3
 
 // 12 free colours; index 0 = "material default"
 export const COLORS: number[] = [
@@ -82,7 +94,7 @@ export const COLORS: number[] = [
 export const FIRST_SPECIAL_COLOR = 12
 
 // ---------------------------------------------------------------- Passengers
-export type AnimalId = 'penguin' | 'cat' | 'frog' | 'turtle' | 'chicks'
+export type AnimalId = 'penguin' | 'cat' | 'frog' | 'turtle' | 'chicks' | 'hamster'
 export interface AnimalDef {
   id: AnimalId
   arrivalBonus: number
@@ -95,10 +107,11 @@ export const ANIMALS: Record<AnimalId, AnimalDef> = {
   penguin: { id: 'penguin', arrivalBonus: 15, weight: 2, tiltLimitDeg: 35, unlock: start, color: 0x2b2f3a },
   frog:    { id: 'frog',    arrivalBonus: 20, weight: 2, tiltLimitDeg: 35, unlock: { kind: 'harbor', world: 2 }, color: 0x6cc551 },
   turtle:  { id: 'turtle',  arrivalBonus: 25, weight: 4, tiltLimitDeg: 60, unlock: { kind: 'harbor', world: 3 }, color: 0x4f8a4a },
+  hamster: { id: 'hamster', arrivalBonus: 60, weight: 2, tiltLimitDeg: 35, unlock: { kind: 'start' }, color: 0xe8a24a },
   chicks:  { id: 'chicks',  arrivalBonus: 30, weight: 2, tiltLimitDeg: 35, unlock: { kind: 'start' }, color: 0xffd84a },
   cat:     { id: 'cat',     arrivalBonus: 20, weight: 2, tiltLimitDeg: 45, unlock: { kind: 'harbor', world: 1 }, color: 0xf0a04b },
 }
-export const ANIMAL_ORDER: AnimalId[] = ['penguin', 'cat', 'frog', 'turtle', 'chicks']
+export const ANIMAL_ORDER: AnimalId[] = ['penguin', 'cat', 'frog', 'turtle', 'chicks', 'hamster']
 export const DECK_BONUS = 1.5
 export const MAX_DECK_ANIMALS = 4
 export const HARD_HIT_SPEED = 6 // m/s – free-standing animals fall off
@@ -112,7 +125,7 @@ export const CHEST_REPEAT = 50
 export const CAPTAIN_CRATE_COOLDOWN_MS = 5 * 60 * 1000
 
 export interface UpgradeDef {
-  id: 'shipyard' | 'budget' | 'hull' | 'magnetRange'
+  id: 'shipyard' | 'budget' | 'hull' | 'magnetRange' | 'chestLuck'
   levels: number
   cost: (lvl: number) => number // cost to go from lvl -> lvl+1
 }
@@ -121,6 +134,7 @@ export const UPGRADES: UpgradeDef[] = [
   { id: 'budget', levels: 10, cost: (l) => Math.round(100 * Math.pow(1.6, l + 1)) },
   { id: 'hull', levels: 5, cost: (l) => [250, 500, 1000, 2000, 4000][l] },
   { id: 'magnetRange', levels: 3, cost: (l) => [300, 900, 2500][l] },
+  { id: 'chestLuck', levels: 3, cost: (l) => [500, 1500, 4000][l] },
 ]
 /** Build plate W x L x H per shipyard level (0..4). */
 export const SHIPYARD_SIZES: [number, number, number][] = [
@@ -129,6 +143,8 @@ export const SHIPYARD_SIZES: [number, number, number][] = [
 export const budgetForLevel = (l: number) => (l >= 10 ? 120 : 25 + Math.round(l * 9.5))
 export const hullMultiplier = (l: number) => 1 + 0.1 * l
 export const magnetRange = (l: number) => [6, 7.5, 9, 10][l]
+/** Chance of a rare find (hamster / part unlock) in a repeat chest. */
+export const rareChance = (l: number) => 0.06 + 0.06 * l
 
 // --------------------------------------------------------------- Physics
 export const DAMAGE_MIN_SPEED = 3

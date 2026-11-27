@@ -7,7 +7,7 @@ import { River } from '../world/river'
 import { Obstacles, type Croc } from '../world/obstacles'
 import { WORLDS } from '../world/level'
 import {
-  ANIMALS, BLOCKS, CANNON_COOLDOWN, CANNON_RANGE, DECK_BONUS, GOLD_BLOCK_BONUS, GOLD_BLOCK_MAX, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
+  ANIMALS, BLOCKS, BURN_DPS, CAGE_SLOTS, CANNON_COOLDOWN, CANNON_RANGE, FIREBALL_DAMAGE, FIREPROOF, GEYSER_DPS, HEAT_RESISTANT, ICE_MELT_DPS, DECK_BONUS, GOLD_BLOCK_BONUS, GOLD_BLOCK_MAX, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
   WORLD_FACTOR, magnetRange, sectionGold, type AnimalId, type BlockId,
 } from '../config/data'
 import { blockBudget, canUse, ensureInventoryCovers, owned, persist, plateDims, type SaveData } from './save'
@@ -273,7 +273,8 @@ export class Game {
 
   capacity() {
     const st = stats(this.save.boat)
-    return { seats: st.seats, deck: st.deckSpots, total: st.seats + st.deckSpots }
+    const seats = st.seats + st.cages * CAGE_SLOTS
+    return { seats, deck: st.deckSpots, total: seats + st.deckSpots }
   }
 
   passengerList(): AnimalId[] {
@@ -334,8 +335,9 @@ export class Game {
     const riderMeshes = boat.riders.map((r) => {
       const m = makeAnimal(r.animal)
       const b = boat.blocks[r.block]
-      m.position.copy(b.local)
-      m.position.y += r.seated ? -0.08 : b.def.height / 2
+      void b
+      boat.riderLocal(boat.riders.indexOf(r), m.position)
+      if (r.slot >= 0) m.scale.setScalar(0.85)
       visual.group.add(m)
       return m
     })
@@ -348,6 +350,7 @@ export class Game {
   }
 
   clearRide() {
+    this.dot.clear()
     if (!this.ride) return
     this.ride.boat.dispose()
     this.stage.scene.remove(this.ride.visual.group)
@@ -504,7 +507,7 @@ export class Game {
           if (n && (n.x || n.y || n.z)) normal = new THREE.Vector3(n.x, n.y, n.z)
         })
       }
-      const speed = b.impact(bi, ov, normal, tag.kind === 'bank' ? 0.5 : 1)
+      const speed = b.impact(bi, ov, normal, tag.kind === 'bank' ? 0.5 : tag.kind === 'obstacle' ? tag.mult ?? 1 : 1)
       if (tag.kind === 'obstacle' && tag.damage) {
         // crocodiles bite: fixed extra damage, always a hard hit
         b.damage(bi, tag.damage * (b.blocks[bi].def.id === 'rubber' ? 0.5 : 1))
@@ -582,8 +585,7 @@ export class Game {
             boat.reboard(s.rejoin)
             const m = this.ride.riderMeshes[s.rejoin]
             m.removeFromParent()
-            m.position.copy(b.local)
-            m.position.y += r.seated ? -0.08 : b.def.height / 2
+            boat.riderLocal(s.rejoin, m.position)
             m.rotation.set(0, 0, 0)
             m.scale.setScalar(1.25)
             this.ride.visual.group.add(m)
@@ -637,7 +639,8 @@ export class Game {
     ride.riderMeshes.forEach((m, i) => {
       if (!boat.riders[i].aboard) return
       m.rotation.z = Math.sin(this.time * 3 + i) * 0.12
-      m.position.y = boat.blocks[boat.riders[i].block].local.y + (boat.riders[i].seated ? -0.08 : boat.blocks[boat.riders[i].block].def.height / 2) + Math.abs(Math.sin(this.time * 6 + i)) * 0.04
+      boat.riderLocal(i, m.position)
+      m.position.y += Math.abs(Math.sin(this.time * 6 + i)) * 0.04
     })
     // rocket flame
     if (boat.rocketTime > 0) {
@@ -656,6 +659,7 @@ export class Game {
     boat.checkRiders(false)
     this.updateCannons(dt)
     this.updateShieldBubble(dt)
+    this.updateHeat(dt)
     // checkpoints
     const starts = this.river.sectionStarts
     while (ride.section < starts.length && boat.s >= starts[ride.section]) {
@@ -690,6 +694,58 @@ export class Game {
   }
 
   private shots: Shot[] = []
+
+  private dot = new Map<number, number>()
+
+  /** Damage over time, applied in chunks so effects don't fire every frame. */
+  private addDot(i: number, amount: number) {
+    const v = (this.dot.get(i) ?? 0) + amount
+    if (v >= 4) { this.ride!.boat.damage(i, v); this.dot.set(i, 0) } else this.dot.set(i, v)
+  }
+
+  private updateHeat(dt: number) {
+    const ride = this.ride!
+    const boat = ride.boat
+    const wp = new THREE.Vector3()
+    const heatFactor = (id: BlockId) => (FIREPROOF.includes(id) ? 0 : HEAT_RESISTANT.includes(id) ? 0.4 : 1)
+    for (const p of this.obstacles.fireImpacts) {
+      this.particles.emit(p.clone().add(new THREE.Vector3(0, 0.4, 0)), 22, [0xff6a1a, 0xffb02e, 0x3a3a3a], { speed: 7, up: 6, size: 0.28, life: 1 })
+      audio.play('splash')
+      let hit = false
+      boat.blocks.forEach((b, i) => {
+        if (!b.alive) return
+        if (boat.worldOf(b.local, wp).distanceTo(p) > 2.2) return
+        hit = true
+        const f = heatFactor(b.def.id)
+        if (f) boat.damage(i, FIREBALL_DAMAGE * f)
+        boat.ignite(i)
+      })
+      if (hit) { boat.checkRiders(true); ride.shake = Math.min(0.6, ride.shake + 0.4); vibrate(70, this.save.settings.vibration) }
+    }
+    for (const g of this.obstacles.geysers) {
+      if (!g.erupting) continue
+      boat.blocks.forEach((b, i) => {
+        if (!b.alive) return
+        boat.worldOf(b.local, wp)
+        if (Math.hypot(wp.x - g.pos.x, wp.z - g.pos.z) > g.r + 0.6 || wp.y > g.pos.y + 6) return
+        const f = heatFactor(b.def.id)
+        if (f) this.addDot(i, GEYSER_DPS * f * dt)
+        boat.ignite(i)
+      })
+    }
+    const lvl = this.river.levelAt(boat.s)
+    boat.blocks.forEach((b, i) => {
+      if (!b.alive) return
+      if (b.burnT > 0) {
+        b.burnT -= dt
+        boat.worldOf(b.local, wp)
+        if (wp.y < lvl - 0.2) b.burnT = 0 // doused
+        this.addDot(i, BURN_DPS * dt)
+        if (Math.random() < dt * 14) this.particles.emit(wp.clone().add(new THREE.Vector3(0, 0.5, 0)), 1, [0xff8a1a, 0xffc02e, 0xff4a1a], { speed: 0.6, up: 1.5, size: 0.25, life: 0.5, gravity: -2 })
+      }
+      if (this.river.spec.heat && b.def.id === 'ice') this.addDot(i, ICE_MELT_DPS * dt)
+    })
+  }
 
   private updateShieldBubble(dt: number) {
     const ride = this.ride!
@@ -793,7 +849,7 @@ export class Game {
       section: reached,
       sectionGold: Math.round(ride.goldSections),
       animalGold: Math.round(ride.goldAnimals),
-      coinGold: Math.round(ride.goldCoins),
+      coinGold: Math.round(ride.goldCoins * (ride.animals.includes('hamster') ? 2 : 1)),
       arrivalGold: Math.round(arrival),
       rescued: reason === 'finish' ? aboard.length : 0,
       passengers: ride.animals.length,
@@ -844,7 +900,7 @@ export class Game {
     const got: string[] = []
     const un = (id: string) => { if (meta.unlock(s, id)) got.push(id) }
     un('first_ride')
-    for (const w of s.harborReached) if (w <= 3) un('harbor_' + w)
+    for (const w of s.harborReached) if (w <= 4) un('harbor_' + w)
     if (s.rescued >= 100) un('rescued_100')
     if (s.rescued >= 1000) un('rescued_1000')
     if (s.rescued >= 10000) un('rescued_10000')

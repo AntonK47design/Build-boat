@@ -1,4 +1,4 @@
-import { BLOCKS, BLOCK_ORDER, CHEST_FIRST, CHEST_REPEAT, SHIPYARD_SIZES, UPGRADES, WORLD_FACTOR, type AnimalId, type BlockId, type UpgradeDef } from '../config/data'
+import { BLOCKS, BLOCK_ORDER, CHEST_FIRST, CHEST_REPEAT, SHIPYARD_SIZES, UPGRADES, WORLD_FACTOR, rareChance, type AnimalId, type BlockId, type UpgradeDef } from '../config/data'
 import { shift } from '../build/blueprint'
 import { isAvailable, type SaveData } from '../core/save'
 import { platform } from '../platform/bridge'
@@ -76,7 +76,11 @@ export function harborChest(s: SaveData, world: number): Find {
     if (world === 1) return { gold: CHEST_FIRST, blocks: { rubber: 3 }, animal: 'cat', parts: [] }
     if (world === 2) return { gold: Math.round(CHEST_FIRST * wf), blocks: { metal: 4 }, animal: 'frog', parts: [] }
     if (world === 3) return { gold: Math.round(CHEST_FIRST * wf), blocks: { ice: 6 }, animal: 'turtle', parts: [] }
+    if (world === 4) return { gold: Math.round(CHEST_FIRST * wf), blocks: { obsidian: 6 }, parts: [] }
     return { gold: Math.round(CHEST_FIRST * wf), blocks: blockPack(s, 10), parts: [] }
+  }
+  if (Math.random() < rareChance(s.upgrades.chestLuck)) {
+    if (!s.animals.includes('hamster')) return { gold: Math.round(CHEST_REPEAT * wf), blocks: {}, animal: 'hamster', parts: [] }
   }
   const r = Math.random()
   if (r < 0.2) {

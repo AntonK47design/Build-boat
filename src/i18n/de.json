@@ -184,5 +184,14 @@
   "a_turtle": "Schildkröte",
   "ad_turtle": "Schwer (Gewicht 4), fällt fast nie herunter.",
   "a_chicks": "Küken-Trio",
-  "ad_chicks": "Drei Küken auf einem Sitz."
+  "ad_chicks": "Drei Küken auf einem Sitz.",
+  "b_obsidian": "Obsidian",
+  "d_obsidian": "Feuerfest und sehr robust.",
+  "b_cage": "Käfig",
+  "d_cage": "3 Tiere fahren darin mit und fallen nie heraus.",
+  "a_hamster": "Goldhamster",
+  "ad_hamster": "Selten. Verdoppelt die Münzen der Fahrt.",
+  "u_chestLuck": "Truhen-Glück",
+  "ud_chestLuck": "Chance auf seltenen Fund: {v} %",
+  "ach_harbor_4": "Hafen des Vulkans"
 }

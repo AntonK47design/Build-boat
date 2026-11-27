@@ -87,6 +87,17 @@ function blockGeometry(id: BlockId): THREE.BufferGeometry {
       box(0.26, 0.2, 0.26, 0.3, 0.2, 0, 0xeeeeee, 0.03),
     ])
     case 'metal': return box(0.98, 0.98, 0.98, 0, 0, 0, WHITE, 0.05)
+    case 'obsidian': return mergeGeometries([
+      box(0.98, 0.98, 0.98, 0, 0, 0, WHITE, 0.04),
+      box(0.3, 0.05, 0.3, 0.2, 0.49, -0.15, 0x8a5cd6, 0.01),
+    ])
+    case 'cage': {
+      const parts = [box(0.95, 0.12, 0.95, 0, -0.44, 0, 0x8a8f98), box(0.95, 0.08, 0.95, 0, 0.46, 0, 0x8a8f98)]
+      for (let k = 0; k < 4; k++) for (const [x, z] of [[-0.44, -0.44 + k * 0.29], [0.44, -0.44 + k * 0.29], [-0.44 + k * 0.29, -0.44], [-0.44 + k * 0.29, 0.44]] as const) {
+        parts.push(cyl(0.025, 0.025, 0.9, 4, WHITE, (g) => g.translate(x, 0, z)))
+      }
+      return mergeGeometries(parts)
+    }
     case 'ice': return box(0.98, 0.98, 0.98, 0, 0, 0, WHITE, 0.16)
     case 'gold': return mergeGeometries([
       box(0.98, 0.98, 0.98, 0, 0, 0, WHITE, 0.1),
@@ -125,7 +136,7 @@ export function blockGeo(id: BlockId) {
 export function blockMat(id: BlockId) {
   let m = matCache.get(id)
   if (!m) {
-    const map = id === 'wood' || id === 'plank' ? tex.wood : id === 'stone' ? tex.stone : id === 'foam' ? tex.foam : id === 'rubber' ? tex.rubber : id === 'metal' ? tex.metal : tex.plain
+    const map = id === 'wood' || id === 'plank' ? tex.wood : id === 'stone' ? tex.stone : id === 'foam' ? tex.foam : id === 'rubber' ? tex.rubber : id === 'metal' ? tex.metal : id === 'obsidian' ? tex.stone : tex.plain
     m = new THREE.MeshLambertMaterial({ map, vertexColors: true })
     matCache.set(id, m)
   }
@@ -224,6 +235,20 @@ function sphere(r: number, x: number, y: number, z: number, col: number, sx = 1,
 }
 
 function animalGeometry(id: AnimalId) {
+  if (id === 'hamster') {
+    return mergeGeometries([
+      sphere(0.27, 0, 0.25, 0.02, 0xe8a24a, 1, 0.95, 1.1),
+      sphere(0.17, 0, 0.22, -0.12, 0xfff1dc, 1.1, 1, 0.8),
+      sphere(0.07, -0.18, 0.47, 0.02, 0xd8902e),
+      sphere(0.07, 0.18, 0.47, 0.02, 0xd8902e),
+      sphere(0.05, -0.1, 0.33, -0.23, 0x111111),
+      sphere(0.05, 0.1, 0.33, -0.23, 0x111111),
+      sphere(0.03, 0, 0.27, -0.27, 0xff8fa3),
+      sphere(0.09, -0.16, 0.2, -0.2, 0xffd0a0, 1, 0.8, 0.6),
+      sphere(0.09, 0.16, 0.2, -0.2, 0xffd0a0, 1, 0.8, 0.6),
+      paint(new THREE.TorusGeometry(0.12, 0.03, 5, 10).translate(0, 0.52, 0.05), 0xffd700),
+    ])
+  }
   if (id === 'turtle') {
     return mergeGeometries([
       sphere(0.34, 0, 0.26, 0.04, 0x4f8a4a, 1.1, 0.6, 1.2),

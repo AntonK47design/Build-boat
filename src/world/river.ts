@@ -217,6 +217,7 @@ export class River {
       group.add(foam)
     }
     group.add(this.terrain(-1), this.terrain(1))
+    if (this.spec.heat) group.add(this.lavaPools())
     group.add(this.trees())
     group.add(this.gates())
     group.add(this.dockProps())
@@ -297,6 +298,29 @@ export class River {
     return m
   }
 
+  /** Glowing lava pools on the banks (no collision). */
+  private lavaPools() {
+    const r = rng(77)
+    const n = 60
+    const g = new THREE.CircleGeometry(1, 10)
+    g.rotateX(-Math.PI / 2)
+    const m = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: 0xff6a1a }), n)
+    const mat = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3()
+    for (let i = 0; i < n; i++) {
+      const s = this.sMin + r() * (this.sMax - this.sMin)
+      const sm = this.sample(s)
+      const side = r() < 0.5 ? -1 : 1
+      const d = sm.w / 2 + 6 + r() * 6
+      this.point(s, side * d, 1.8 + (d - sm.w / 2 - 5) / 7 * 1.8 + 0.12, p)
+      const k = 0.8 + r() * 1.8
+      sc.set(k * (1 + r()), 1, k)
+      mat.compose(p, q, sc)
+      m.setMatrixAt(i, mat)
+    }
+    m.frustumCulled = false
+    return m
+  }
+
   private trees() {
     const pal = this.spec.palette
     const r = rng(99)
@@ -304,7 +328,8 @@ export class River {
     const trunkG = new THREE.CylinderGeometry(0.25, 0.35, jungle ? 4 : 1.6, 6)
     trunkG.translate(0, jungle ? 2 : 0.8, 0)
     const pine = this.spec.trees === 'pine'
-    const crownG = pine ? new THREE.ConeGeometry(1.3, 3.8, 6) : new THREE.IcosahedronGeometry(1.5, 0)
+    const dead = this.spec.trees === 'dead'
+    const crownG = pine ? new THREE.ConeGeometry(1.3, 3.8, 6) : dead ? new THREE.ConeGeometry(0.35, 2.2, 4) : new THREE.IcosahedronGeometry(1.5, 0)
     if (jungle) crownG.scale(1.7, 0.75, 1.7)
     crownG.translate(0, jungle ? 4.6 : pine ? 3.1 : 2.6, 0)
     const rockG = new THREE.DodecahedronGeometry(1, 0)

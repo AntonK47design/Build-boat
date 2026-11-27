@@ -184,5 +184,14 @@
   "a_turtle": "Turtle",
   "ad_turtle": "Heavy (weight 4), almost never falls off.",
   "a_chicks": "Chick trio",
-  "ad_chicks": "Three chicks on one seat."
+  "ad_chicks": "Three chicks on one seat.",
+  "b_obsidian": "Obsidian",
+  "d_obsidian": "Fireproof and very tough.",
+  "b_cage": "Cage",
+  "d_cage": "3 animals ride inside and never fall out.",
+  "a_hamster": "Golden hamster",
+  "ad_hamster": "Rare. Doubles the coins of the ride.",
+  "u_chestLuck": "Chest luck",
+  "ud_chestLuck": "Chance of a rare find: {v} %",
+  "ach_harbor_4": "Harbor of the Volcano"
 }

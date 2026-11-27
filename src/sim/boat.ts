@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { RAPIER, type Physics } from './physics'
 import {
   ANIMALS, BALLOON_LIFT, BLOCKS, DAMAGE_FACTOR, DAMAGE_MIN_SPEED, MOTOR_THRUST, ROCKET_CHARGES, ROCKET_DURATION, ROCKET_FORCE,
-  SHIELD_POOL, SPLASH_FACTOR, SPLASH_MIN_SPEED, hullMultiplier, type AnimalId, type BlockDef,
+  BURN_TIME, CAGE_SLOTS, FLAMMABLE, SHIELD_POOL, SPLASH_FACTOR, SPLASH_MIN_SPEED, hullMultiplier, type AnimalId, type BlockDef,
 } from '../config/data'
 import { typeOf, type Blueprint, type BlockEntry } from '../build/blueprint'
 import { cellToLocal } from '../render/models'
@@ -21,6 +21,7 @@ export interface SimBlock {
   alive: boolean
   collider: RAPIER.Collider | null
   wasSubmerged: boolean
+  burnT: number
 }
 
 export interface Rider {
@@ -28,6 +29,7 @@ export interface Rider {
   block: number // index of seat or deck block
   seated: boolean
   aboard: boolean
+  slot: number // cage slot, -1 otherwise
 }
 
 export interface BoatEvents {
@@ -93,7 +95,7 @@ export class Boat {
       const c = phys.world.createCollider(desc, this.body)
       phys.tag(c, { kind: 'block', index: i })
       this.colliderToBlock.set(c.handle, i)
-      this.blocks.push({ entry: e, def, local, hp: def.hp * hm, maxHp: def.hp * hm, alive: true, collider: c, wasSubmerged: false })
+      this.blocks.push({ entry: e, def, local, hp: def.hp * hm, maxHp: def.hp * hm, alive: true, collider: c, wasSubmerged: false, burnT: 0 })
       if (def.id === 'rocket') this.rocketCharges += ROCKET_CHARGES
     })
     this.aliveCount = this.blocks.length
@@ -109,15 +111,38 @@ export class Boat {
       .filter((x) => x.b.def.kind === 'material' && !occ.has(`${x.b.entry[0]},${x.b.entry[1] + 1},${x.b.entry[2]}`))
       .sort((a, b) => (Math.abs(a.b.entry[0] - cx) + Math.abs(a.b.entry[2] - cz)) - (Math.abs(b.b.entry[0] - cx) + Math.abs(b.b.entry[2] - cz)))
       .map((x) => x.i)
+    const cages: { i: number; slot: number }[] = []
+    this.blocks.forEach((b, i) => { if (b.def.id === 'cage') for (let k = 0; k < CAGE_SLOTS; k++) cages.push({ i, slot: k }) })
     for (const a of animals) {
-      if (seats.length) this.riders.push({ animal: a, block: seats.shift()!, seated: true, aboard: true })
-      else if (deck.length) this.riders.push({ animal: a, block: deck.shift()!, seated: false, aboard: true })
+      if (seats.length) this.riders.push({ animal: a, block: seats.shift()!, seated: true, aboard: true, slot: -1 })
+      else if (cages.length) { const c = cages.shift()!; this.riders.push({ animal: a, block: c.i, seated: true, aboard: true, slot: c.slot }) }
+      else if (deck.length) this.riders.push({ animal: a, block: deck.shift()!, seated: false, aboard: true, slot: -1 })
     }
     // passenger weight goes onto the block they stand on
-    for (const r of this.riders) {
-      const b = this.blocks[r.block]
-      b.collider!.setMass(b.def.weight + ANIMALS[r.animal].weight)
-    }
+    for (const b of this.blocks) this.updateMass(b)
+  }
+
+  private updateMass(b: SimBlock) {
+    if (!b.collider) return
+    const i = this.blocks.indexOf(b)
+    const extra = this.riders.filter((r) => r.aboard && r.block === i).reduce((s, r) => s + ANIMALS[r.animal].weight, 0)
+    b.collider.setMass(b.def.weight + extra)
+  }
+
+  /** Local position of a rider on its block. */
+  riderLocal(ri: number, out = new THREE.Vector3()) {
+    const r = this.riders[ri]
+    const b = this.blocks[r.block]
+    out.copy(b.local)
+    if (r.slot >= 0) { out.x += (r.slot - 1) * 0.28; out.y -= 0.15 }
+    else out.y += r.seated ? -0.08 : b.def.height / 2
+    return out
+  }
+
+  /** Volcano: set a flammable block on fire. */
+  ignite(i: number) {
+    const b = this.blocks[i]
+    if (b.alive && FLAMMABLE.includes(b.def.id)) b.burnT = BURN_TIME
   }
 
   get position() { return this.body.translation() }
@@ -358,7 +383,7 @@ export class Boat {
     if (!r.aboard) return
     r.aboard = false
     const b = this.blocks[r.block]
-    if (b.collider) b.collider.setMass(b.def.weight)
+    this.updateMass(b)
     this.events.onRiderLost(ri)
   }
 
@@ -368,7 +393,7 @@ export class Boat {
     const b = this.blocks[r.block]
     if (r.aboard || !b.alive) return
     r.aboard = true
-    b.collider?.setMass(b.def.weight + ANIMALS[r.animal].weight)
+    this.updateMass(b)
   }
 
   /** Free-standing animals fall off when tilted or on hard hits. */

@@ -30,6 +30,9 @@ interface Icicle {
   offset: number
 }
 
+export interface Geyser { pos: THREE.Vector3; r: number; period: number; offset: number; column: THREE.Mesh; pool: THREE.Mesh; erupting: boolean }
+interface Fireball { launch: THREE.Vector3; target: THREE.Vector3; period: number; offset: number; ball: THREE.Mesh; ring: THREE.Mesh; landed: boolean }
+
 interface Swing {
   body: RAPIER.RigidBody
   mesh: THREE.Mesh
@@ -74,6 +77,10 @@ export class Obstacles {
   swings: Swing[] = []
   whirls: THREE.Mesh[] = []
   icicles: Icicle[] = []
+  geysers: Geyser[] = []
+  fireballs: Fireball[] = []
+  /** Fireball impact points of the last update (consumed by the game). */
+  fireImpacts: THREE.Vector3[] = []
   private whirlMat: THREE.ShaderMaterial
   coins: Coin[] = []
   coinMesh: THREE.InstancedMesh
@@ -84,7 +91,7 @@ export class Obstacles {
   constructor(private river: River, phys: Physics, scene: THREE.Scene) {
     const spec = river.spec
     const r = rng(5)
-    const rockMat = new THREE.MeshLambertMaterial({ color: 0x8f8a84, flatShading: true })
+    const rockMat = new THREE.MeshLambertMaterial({ color: spec.rocks?.color ?? 0x8f8a84, flatShading: true, emissive: spec.rocks ? 0x1a0a20 : 0x000000 })
     const logMat = new THREE.MeshLambertMaterial({ color: 0x7a4b25, flatShading: true })
     const fixed = phys.world.createRigidBody(RAPIER.RigidBodyDesc.fixed())
     const crocMat = new THREE.MeshLambertMaterial({ color: 0x4d7a2a, flatShading: true })
@@ -94,6 +101,8 @@ export class Obstacles {
     const snowMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true })
     const rampMat = new THREE.MeshLambertMaterial({ color: 0xbfe9ff, transparent: true, opacity: 0.85, flatShading: true })
     const arches = new Set<number>()
+    const lavaMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a })
+    const lavaGlow = new THREE.MeshBasicMaterial({ color: 0xffb02e, transparent: true, opacity: 0.6, depthWrite: false })
     this.whirlMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
       uniforms: { uTime: { value: 0 } },
@@ -127,7 +136,7 @@ export class Obstacles {
             RAPIER.ColliderDesc.capsule(2.5, o.r).setTranslation(p.x, p.y - 1.5, p.z).setFriction(0.2).setRestitution(0.2),
             fixed,
           )
-          phys.tag(c, { kind: 'obstacle' })
+          phys.tag(c, { kind: 'obstacle', mult: spec.rocks?.damage })
         } else if (o.type === 'log') {
           const p = river.point(s, o.lat * (sm.w / 2), 0)
           const body = phys.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(p.x, p.y, p.z))
@@ -238,6 +247,27 @@ export class Obstacles {
           mesh.quaternion.copy(q)
           mesh.receiveShadow = true
           this.group.add(mesh)
+        } else if (o.type === 'geyser') {
+          const pos = river.point(s, o.lat * (sm.w / 2 - 1), 0)
+          const cg = new THREE.CylinderGeometry(0.5, o.r * 0.7, 1, 8, 1, true)
+          cg.translate(0, 0.5, 0)
+          const column = new THREE.Mesh(cg, lavaMat)
+          column.position.copy(pos)
+          const pool = new THREE.Mesh(new THREE.CircleGeometry(o.r, 16), lavaGlow.clone())
+          pool.rotation.x = -Math.PI / 2
+          pool.position.copy(pos).add(new THREE.Vector3(0, 0.07, 0))
+          this.group.add(column, pool)
+          this.geysers.push({ pos, r: o.r, period: o.period, offset: o.offset, column, pool, erupting: false })
+        } else if (o.type === 'fireball') {
+          const target = river.point(s, o.lat * (sm.w / 2 - 1), 0)
+          const side = o.lat >= 0 ? 1 : -1
+          const launch = river.point(s - 8, side * (sm.w / 2 + 9), 7)
+          const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(0.6, 0), lavaMat)
+          const ring = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.6, 20), new THREE.MeshBasicMaterial({ color: 0xff3020, transparent: true, opacity: 0, depthWrite: false }))
+          ring.rotation.x = -Math.PI / 2
+          ring.position.copy(target).add(new THREE.Vector3(0, 0.08, 0))
+          this.group.add(ball, ring)
+          this.fireballs.push({ launch, target, period: o.period, offset: o.offset, ball, ring, landed: false })
         } else if (o.type === 'snag') {
           const lat = o.side * (sm.w / 2 - o.len / 2 + 0.5)
           const p = river.point(s, lat, 0.1)
@@ -297,6 +327,38 @@ export class Obstacles {
       l.mesh.quaternion.copy(this.tmpQ)
     }
     const up = new THREE.Vector3(0, 1, 0)
+    for (const gy of this.geysers) {
+      const ph = (((t + gy.offset) % gy.period) + gy.period) % gy.period / gy.period
+      const pm = gy.pool.material as THREE.MeshBasicMaterial
+      let h = 0
+      if (ph > 0.55 && ph < 0.65) { pm.opacity = 0.6 + Math.sin(t * 40) * 0.3; h = 0.3 }
+      else if (ph >= 0.65 && ph < 0.95) { const k = (ph - 0.65) / 0.3; h = Math.sin(k * Math.PI) * 6 + 0.5; pm.opacity = 0.9 }
+      else pm.opacity = 0.35 + Math.sin(t * 3 + gy.offset) * 0.1
+      gy.erupting = ph >= 0.65 && ph < 0.95
+      gy.column.visible = h > 0.05
+      gy.column.scale.set(1 + Math.sin(t * 20) * 0.08, Math.max(0.01, h), 1 + Math.cos(t * 17) * 0.08)
+    }
+    this.fireImpacts.length = 0
+    for (const fb of this.fireballs) {
+      const ph = (((t + fb.offset) % fb.period) + fb.period) % fb.period / fb.period
+      const rm = fb.ring.material as THREE.MeshBasicMaterial
+      if (ph < 0.4) {
+        fb.ball.visible = false
+        rm.opacity = ph / 0.4 * 0.5
+        fb.landed = false
+      } else if (ph < 0.8) {
+        const k = (ph - 0.4) / 0.4
+        fb.ball.visible = true
+        fb.ball.position.lerpVectors(fb.launch, fb.target, k)
+        fb.ball.position.y += Math.sin(k * Math.PI) * 6
+        fb.ball.rotation.x += 0.2
+        rm.opacity = 0.5 + Math.sin(t * 30) * 0.3
+      } else {
+        if (!fb.landed) { fb.landed = true; this.fireImpacts.push(fb.target.clone()) }
+        fb.ball.visible = false
+        rm.opacity = Math.max(0, 0.8 - (ph - 0.8) * 4)
+      }
+    }
     for (const ic of this.icicles) {
       const ph = (((t + ic.offset) % ic.period) + ic.period) % ic.period / ic.period
       const p = ic.top.clone()
