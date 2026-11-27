@@ -1,0 +1,65 @@
+# Raft Rescue
+
+3D raft builder: build a boat from blocks, steer it down a dangerous river and bring
+animal passengers safely to the harbor. Built from the Game Design Document
+(Phase 1 / MVP: World 1, singleplayer).
+
+Stack: Three.js · Rapier (WASM) · TypeScript · Vite · Playgama Bridge.
+
+## Run
+
+```bash
+npm install
+npm run dev        # local dev server
+npm run build      # type-check + static build into dist/
+npm run preview    # serve dist/
+```
+
+Add `?mockads` to the URL to simulate rewarded ads outside a platform.
+
+`dist/` is the upload archive: `index.html`, `playgama-bridge.js` (loaded first,
+bundled locally) and `playgama-bridge-config.json` sit side by side.
+
+## What is in the MVP
+
+| Area | Status |
+| ---- | ------ |
+| Build mode | Grid with face snapping, block budget, part limits, 12 colours, mirror, rotate, undo, eraser, paint, 3 templates + 3 save slots, live float meter (symbol + %), glowing seats, 5 s still-water test |
+| Blocks | Wood, Plank, Foam, Stone, Rubber + Seat, Rudder, Motor, Rocket, Balloon, Magnet (11 MVP parts) |
+| Ride | Per-block buoyancy, current along the river centre, drag, righting moment, steering (weak without rudder), motors, rockets (3 charges each), balloons, magnets |
+| Damage | `(impact speed − 3 m/s) × 8` per block, rubber halves it, waterfall landing damage, blocks break off and drift 3 s (max 30), destroyed seats drop their passenger |
+| End of ride | Harbor / sunk (3 s under water) / destroyed (< 3 blocks) / stuck (< 1 m in 8 s); "Repair & continue" once per ride |
+| World 1 | 10 hand-built sections (rocks, drifting logs, snags, rapids, 4 waterfalls, narrows, curves), checkpoint gates, coin trails, harbor with chest |
+| Passengers | Penguin, Cat; seats are safe, deck animals give ×1.5 gold and fall off at 35°/45° tilt or hard hits, then paddle to shore |
+| Economy | Gold sources and prices from the GDD, unlocks by section/harbor, shop (blocks, parts, upgrades: shipyard, block budget, hull, magnet range) |
+| Monetization | Interstitial after result and on world change; rewarded: Gold ×2, Repair & continue, Captain's crate (5 min cooldown), chest bonus – hidden when unsupported |
+| Bridge | Loaded first, `initialize()` before engine, `platform.language`, storage only via Bridge (one key, read once), audio/pause events, `game_ready` once the dock is playable, analytics events from the GDD |
+| UI | HTML/CSS overlay, own icon set, portrait + landscape, touch/mouse/keyboard, 44 px touch targets, EN + DE, settings (music, effects, vibration, language, graphics low/medium/high/auto) |
+| Tutorial | 4 steps: hand on "Set sail", steering arrows, shop → buy 5 wood, place 3 blocks |
+
+## Not in this build
+- Audio files (the GDD forbids generated sound; see `CREDITS.md`).
+- Remote Config for prices (all values live in `src/config/data.ts`).
+- Phase 2 (worlds 2–5, more animals, daily rewards, tasks, achievements, leaderboards) and Phase 3 (river race).
+
+## Controls
+
+| Action | Touch | Mouse | Keyboard |
+| ------ | ----- | ----- | -------- |
+| Place block | tap face | left click | – |
+| Remove block | eraser mode + tap | right click | X (eraser) |
+| Rotate part | rotate button | middle click on part | R |
+| Camera | drag | drag | Q / E |
+| Zoom | pinch | wheel | + / − |
+| Undo / mirror | buttons | buttons | Ctrl+Z / M |
+| Set sail | button | button | Space |
+| Steer | hold left/right half | hold left/right of boat | A / D, arrows |
+| Rocket | Boost button | Boost button | Space |
+| Pause | button | button | P |
+
+## Code layout
+`src/core` (game loop, modes, save) · `src/build` (blueprint, editor) · `src/sim`
+(physics, boat) · `src/world` (river, level, obstacles) · `src/economy` ·
+`src/ui` · `src/platform` (Bridge wrapper) · `src/audio` · `src/i18n` · `src/render`.
+
+Blueprint format: `{ v: 1, blocks: [[x, y, z, typeId, rotation, colorId], …] }`.

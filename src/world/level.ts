@@ -1,0 +1,114 @@
+// Hand-built layout of World 1 "Lagoon River". Identical for every player.
+// Each section is assembled from the building blocks of the GDD
+// (curve, narrow, waterfall, rapids, obstacle alley).
+
+export type ObstacleSpec =
+  | { type: 'rock'; at: number; lat: number; r: number }
+  | { type: 'log'; at: number; lat: number; len: number; amp: number; speed: number }
+  | { type: 'snag'; at: number; side: -1 | 1; len: number } // log stuck in the bank
+
+export interface CoinTrail { at: number; len: number; lat0: number; lat1: number; n: number }
+
+export interface SectionSpec {
+  length: number
+  width: number
+  current: number
+  curves?: { at: number; len: number; angle: number }[]
+  narrows?: { at: number; len: number; width: number }[]
+  rapids?: { at: number; len: number }[]
+  waterfall?: { at: number; drop: number }
+  obstacles: ObstacleSpec[]
+  coins: CoinTrail[]
+}
+
+export interface WorldSpec {
+  id: number
+  palette: { water: number; deep: number; grass: number; sand: number; sky: number; fog: number; tree: number }
+  dockLength: number
+  harborLength: number
+  sections: SectionSpec[]
+}
+
+const rock = (at: number, lat: number, r = 1.4): ObstacleSpec => ({ type: 'rock', at, lat, r })
+const log = (at: number, lat: number, amp = 0.35, speed = 0.6, len = 5): ObstacleSpec => ({ type: 'log', at, lat, len, amp, speed })
+const snag = (at: number, side: -1 | 1, len = 6): ObstacleSpec => ({ type: 'snag', at, side, len })
+const coins = (at: number, len: number, lat0: number, lat1: number, n = 6): CoinTrail => ({ at, len, lat0, lat1, n })
+
+export const WORLD1: WorldSpec = {
+  id: 1,
+  palette: { water: 0x3fc1d9, deep: 0x1f7fae, grass: 0x7cc95a, sand: 0xf0d79a, sky: 0x9fdcf5, fog: 0xc4ebf7, tree: 0x3f9e4d },
+  dockLength: 45,
+  harborLength: 60,
+  sections: [
+    // 1-3: one new hazard each, lots of room
+    {
+      length: 60, width: 18, current: 4.5,
+      curves: [{ at: 25, len: 25, angle: 18 }],
+      obstacles: [rock(20, -0.4), rock(38, 0.45, 1.6), rock(52, -0.1, 1.2)],
+      coins: [coins(10, 14, 0, 0, 5), coins(42, 12, 0.7, 0.7, 4)],
+    },
+    {
+      length: 65, width: 18, current: 4.8,
+      curves: [{ at: 10, len: 30, angle: -26 }],
+      obstacles: [log(18, 0, 0.5, 0.5), rock(34, 0.5), log(48, 0.1, 0.45, 0.7), rock(58, -0.55)],
+      coins: [coins(24, 10, -0.6, -0.6, 4), coins(50, 12, 0.6, -0.2, 5)],
+    },
+    {
+      length: 65, width: 16, current: 5.1,
+      rapids: [{ at: 15, len: 25 }],
+      obstacles: [rock(22, 0.35, 1.2), rock(30, -0.4, 1.2), rock(52, 0.1, 1.5), snag(60, 1)],
+      coins: [coins(15, 22, 0, 0, 7), coins(54, 8, -0.6, -0.6, 3)],
+    },
+    // 4-7: combined hazards, current increases
+    {
+      length: 70, width: 16, current: 5.4,
+      curves: [{ at: 5, len: 20, angle: 22 }],
+      waterfall: { at: 48, drop: 2 },
+      obstacles: [rock(18, -0.45), log(32, 0, 0.5, 0.8), rock(42, 0.5, 1.2), rock(62, -0.3)],
+      coins: [coins(36, 10, 0.2, 0.2, 4), coins(50, 10, -0.5, 0.3, 4)],
+    },
+    {
+      length: 70, width: 15, current: 5.7,
+      curves: [{ at: 15, len: 30, angle: 30 }],
+      obstacles: [rock(12, 0.2), log(22, -0.2, 0.4, 0.9), rock(30, -0.55), rock(36, 0.5), snag(46, -1, 7), log(58, 0.1, 0.5, 0.8), rock(66, 0.45)],
+      coins: [coins(28, 12, 0, 0, 5), coins(60, 8, 0.75, 0.75, 3)],
+    },
+    {
+      length: 70, width: 14, current: 6.0,
+      rapids: [{ at: 5, len: 22 }],
+      waterfall: { at: 52, drop: 2.5 },
+      obstacles: [rock(10, -0.3, 1.1), rock(18, 0.35, 1.1), log(34, 0, 0.5, 1.0), rock(44, -0.4), rock(62, 0.4)],
+      coins: [coins(6, 20, -0.2, 0.3, 7), coins(54, 10, 0, 0, 4)],
+    },
+    {
+      length: 75, width: 14, current: 6.3,
+      curves: [{ at: 20, len: 35, angle: -36 }],
+      obstacles: [rock(10, -0.5, 1.1), rock(10, 0.5, 1.1), rock(24, 0, 1.3), rock(36, -0.45), rock(36, 0.45), log(50, 0, 0.5, 1.0), rock(62, 0.2), snag(70, 1)],
+      coins: [coins(8, 6, 0, 0, 3), coins(30, 14, -0.7, 0.7, 6), coins(60, 10, -0.5, -0.5, 4)],
+    },
+    // 8-10: narrow passages, hazards back to back, big waterfall before the harbor
+    {
+      length: 75, width: 13, current: 6.7,
+      narrows: [{ at: 15, len: 30, width: 9 }],
+      obstacles: [rock(8, 0.4), log(22, 0, 0.3, 1.1, 4), rock(34, -0.4, 1.0), log(44, 0, 0.3, 1.2, 4), rock(56, 0.45), rock(64, -0.35), snag(72, -1)],
+      coins: [coins(15, 30, 0, 0, 9), coins(58, 10, 0.1, -0.6, 4)],
+    },
+    {
+      length: 75, width: 13, current: 7.0,
+      rapids: [{ at: 8, len: 25 }],
+      waterfall: { at: 45, drop: 3 },
+      curves: [{ at: 50, len: 20, angle: 25 }],
+      obstacles: [rock(12, 0.3, 1.1), rock(20, -0.4, 1.1), rock(28, 0.15, 1.2), log(38, 0, 0.45, 1.2), rock(58, -0.45), rock(64, 0.4), log(70, 0, 0.5, 1.3)],
+      coins: [coins(8, 24, 0.6, -0.6, 8), coins(48, 8, 0, 0, 3)],
+    },
+    {
+      length: 80, width: 12, current: 7.4,
+      narrows: [{ at: 8, len: 22, width: 9 }],
+      waterfall: { at: 66, drop: 5 },
+      obstacles: [rock(10, -0.35, 1.0), log(20, 0, 0.3, 1.3, 4), rock(32, 0.4), rock(40, -0.45), log(48, 0, 0.5, 1.3), rock(56, 0.3, 1.1), rock(60, -0.4, 1.1)],
+      coins: [coins(8, 22, 0, 0, 8), coins(52, 12, -0.3, 0.3, 5), coins(68, 10, 0, 0, 4)],
+    },
+  ],
+}
+
+export const WORLDS: WorldSpec[] = [WORLD1]

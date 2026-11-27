@@ -1,0 +1,19 @@
+{
+  "advertisement": {
+    "interstitial": {
+      "placements": [
+        { "id": "after_result" },
+        { "id": "world_change" }
+      ]
+    },
+    "rewarded": {
+      "placementFallback": "gold_x2",
+      "placements": [
+        { "id": "gold_x2" },
+        { "id": "repair_continue" },
+        { "id": "captain_crate" },
+        { "id": "chest_bonus" }
+      ]
+    }
+  }
+}

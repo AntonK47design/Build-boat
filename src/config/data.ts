@@ -1,0 +1,116 @@
+// All balancing values from the GDD. Kept in one place so they can later be
+// overridden by Remote Config without touching game code.
+
+export type BlockId =
+  | 'wood' | 'plank' | 'foam' | 'stone' | 'rubber'
+  | 'seat' | 'rudder' | 'motor' | 'rocket' | 'balloon' | 'magnet'
+
+export type UnlockReq =
+  | { kind: 'start' }
+  | { kind: 'section'; world: number; section: number }
+  | { kind: 'harbor'; world: number }
+
+export interface BlockDef {
+  id: BlockId
+  kind: 'material' | 'part'
+  hp: number
+  weight: number // G
+  buoyancy: number // A (max upward force units when fully submerged)
+  height: number // 1 = full cell, 0.5 = half
+  price: number // per piece
+  unlockPrice: number // one-off unlock (parts only, 0 = free)
+  maxPerBoat: number // parts only, Infinity for materials
+  unlock: UnlockReq
+  rotatable: boolean
+  color: number // default tint
+}
+
+const start: UnlockReq = { kind: 'start' }
+
+export const BLOCKS: Record<BlockId, BlockDef> = {
+  wood:   { id: 'wood',   kind: 'material', hp: 30, weight: 4, buoyancy: 10, height: 1,   price: 5,  unlockPrice: 0, maxPerBoat: Infinity, unlock: start, rotatable: false, color: 0xc98a4b },
+  plank:  { id: 'plank',  kind: 'material', hp: 15, weight: 2, buoyancy: 5,  height: 0.5, price: 3,  unlockPrice: 0, maxPerBoat: Infinity, unlock: start, rotatable: false, color: 0xe0a86a },
+  foam:   { id: 'foam',   kind: 'material', hp: 10, weight: 1, buoyancy: 10, height: 1,   price: 8,  unlockPrice: 0, maxPerBoat: Infinity, unlock: { kind: 'section', world: 1, section: 3 }, rotatable: false, color: 0xf4f1e6 },
+  stone:  { id: 'stone',  kind: 'material', hp: 80, weight: 9, buoyancy: 10, height: 1,   price: 10, unlockPrice: 0, maxPerBoat: Infinity, unlock: { kind: 'section', world: 1, section: 5 }, rotatable: false, color: 0x9aa3ad },
+  rubber: { id: 'rubber', kind: 'material', hp: 40, weight: 3, buoyancy: 10, height: 1,   price: 20, unlockPrice: 0, maxPerBoat: Infinity, unlock: { kind: 'harbor', world: 1 }, rotatable: false, color: 0x3d4450 },
+  // Function parts: the GDD gives no A value, these are balancing assumptions.
+  seat:    { id: 'seat',    kind: 'part', hp: 30, weight: 3, buoyancy: 8, height: 1, price: 20, unlockPrice: 0,   maxPerBoat: 8, unlock: start, rotatable: true,  color: 0x2f7fd8 },
+  rudder:  { id: 'rudder',  kind: 'part', hp: 30, weight: 2, buoyancy: 6, height: 1, price: 25, unlockPrice: 0,   maxPerBoat: 2, unlock: start, rotatable: true,  color: 0x8a5a2b },
+  motor:   { id: 'motor',   kind: 'part', hp: 50, weight: 6, buoyancy: 6, height: 1, price: 40, unlockPrice: 150, maxPerBoat: 4, unlock: { kind: 'section', world: 1, section: 4 }, rotatable: true, color: 0xe5533d },
+  rocket:  { id: 'rocket',  kind: 'part', hp: 30, weight: 3, buoyancy: 4, height: 1, price: 35, unlockPrice: 250, maxPerBoat: 4, unlock: { kind: 'section', world: 1, section: 7 }, rotatable: true, color: 0xf2b134 },
+  balloon: { id: 'balloon', kind: 'part', hp: 10, weight: 1, buoyancy: 4, height: 1, price: 30, unlockPrice: 300, maxPerBoat: 6, unlock: { kind: 'harbor', world: 1 }, rotatable: false, color: 0xff6fa8 },
+  magnet:  { id: 'magnet',  kind: 'part', hp: 40, weight: 4, buoyancy: 5, height: 1, price: 60, unlockPrice: 350, maxPerBoat: 2, unlock: { kind: 'section', world: 1, section: 9 }, rotatable: false, color: 0xd23b3b },
+}
+
+export const BLOCK_ORDER: BlockId[] = ['wood', 'plank', 'foam', 'stone', 'rubber', 'seat', 'rudder', 'motor', 'rocket', 'balloon', 'magnet']
+
+/** Extra upward force per balloon (independent of water). */
+export const BALLOON_LIFT = 6
+/** Rocket charges per rocket part per ride. */
+export const ROCKET_CHARGES = 3
+export const MOTOR_THRUST = 110 // force units per motor
+export const ROCKET_FORCE = 22 // acceleration (m/s²) for the whole boat while boosting
+export const ROCKET_DURATION = 1.1
+
+// 12 free colours; index 0 = "material default"
+export const COLORS: number[] = [
+  -1, 0xe5533d, 0xf2b134, 0xf7e05e, 0x6cc551, 0x2fa38a,
+  0x47b6e6, 0x2f6fd8, 0x8b5cd6, 0xff6fa8, 0xf4f1e6, 0x4a4f5a,
+]
+
+// ---------------------------------------------------------------- Passengers
+export type AnimalId = 'penguin' | 'cat'
+export interface AnimalDef {
+  id: AnimalId
+  arrivalBonus: number
+  weight: number
+  tiltLimitDeg: number
+  unlock: UnlockReq
+  color: number
+}
+export const ANIMALS: Record<AnimalId, AnimalDef> = {
+  penguin: { id: 'penguin', arrivalBonus: 15, weight: 2, tiltLimitDeg: 35, unlock: start, color: 0x2b2f3a },
+  cat:     { id: 'cat',     arrivalBonus: 20, weight: 2, tiltLimitDeg: 45, unlock: { kind: 'harbor', world: 1 }, color: 0xf0a04b },
+}
+export const ANIMAL_ORDER: AnimalId[] = ['penguin', 'cat']
+export const DECK_BONUS = 1.5
+export const MAX_DECK_ANIMALS = 4
+export const HARD_HIT_SPEED = 6 // m/s – free-standing animals fall off
+
+// ------------------------------------------------------------------ Economy
+export const WORLD_FACTOR = [1, 1.6, 2.5, 4, 6]
+export const sectionGold = (n: number) => 5 + 3 * n
+export const GOLD_PER_ANIMAL_CHECKPOINT = 2
+export const CHEST_FIRST = 150
+export const CHEST_REPEAT = 50
+export const CAPTAIN_CRATE_COOLDOWN_MS = 5 * 60 * 1000
+
+export interface UpgradeDef {
+  id: 'shipyard' | 'budget' | 'hull' | 'magnetRange'
+  levels: number
+  cost: (lvl: number) => number // cost to go from lvl -> lvl+1
+}
+export const UPGRADES: UpgradeDef[] = [
+  { id: 'shipyard', levels: 4, cost: (l) => [200, 600, 1500, 4000][l] },
+  { id: 'budget', levels: 10, cost: (l) => Math.round(100 * Math.pow(1.6, l + 1)) },
+  { id: 'hull', levels: 5, cost: (l) => [250, 500, 1000, 2000, 4000][l] },
+  { id: 'magnetRange', levels: 3, cost: (l) => [300, 900, 2500][l] },
+]
+/** Build plate W x L x H per shipyard level (0..4). */
+export const SHIPYARD_SIZES: [number, number, number][] = [
+  [5, 7, 3], [6, 8, 4], [7, 9, 4], [8, 11, 5], [9, 13, 6],
+]
+export const budgetForLevel = (l: number) => (l >= 10 ? 120 : 25 + Math.round(l * 9.5))
+export const hullMultiplier = (l: number) => 1 + 0.1 * l
+export const magnetRange = (l: number) => [6, 7.5, 9, 10][l]
+
+// --------------------------------------------------------------- Physics
+export const DAMAGE_MIN_SPEED = 3
+export const DAMAGE_FACTOR = 8
+export const SPLASH_MIN_SPEED = 5
+export const SPLASH_FACTOR = 5
+export const SINK_TIME = 3
+export const STUCK_TIME = 8
+export const STUCK_DIST = 1
+export const MIN_BLOCKS = 3
+export const MAX_DEBRIS = 30

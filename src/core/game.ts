@@ -1,0 +1,969 @@
+import * as THREE from 'three'
+import { Stage, Particles } from '../render/scene'
+import { BoatVisual, initModels, makeAnimal, blockGeo, blockMat, blockColor } from '../render/models'
+import { FIXED_DT, Physics, RAPIER } from '../sim/physics'
+import { Boat } from '../sim/boat'
+import { River } from '../world/river'
+import { Obstacles } from '../world/obstacles'
+import { WORLD1 } from '../world/level'
+import {
+  ANIMALS, BLOCKS, DECK_BONUS, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
+  WORLD_FACTOR, magnetRange, sectionGold, type AnimalId, type BlockId,
+} from '../config/data'
+import { blockBudget, canUse, ensureInventoryCovers, owned, persist, plateDims, type SaveData } from './save'
+import { Editor, type EditorRules } from '../build/editor'
+import { cloneBp, stats, typeOf, type Blueprint } from '../build/blueprint'
+import { platform } from '../platform/bridge'
+import { audio, vibrate } from '../audio/audio'
+import { applyFind, blockPack, harborChest, type Find } from '../economy/economy'
+import type { UI } from '../ui/ui'
+
+export type Mode = 'dock' | 'build' | 'board' | 'ride' | 'test' | 'result' | 'harbor'
+export type EndReason = 'finish' | 'sunk' | 'destroyed' | 'stuck' | 'quit'
+
+export interface RideResult {
+  reason: EndReason
+  section: number
+  sectionGold: number
+  animalGold: number
+  coinGold: number
+  arrivalGold: number
+  rescued: number
+  passengers: number
+  time: number
+  total: number
+  doubled: boolean
+  newBest: boolean
+  canRepair: boolean
+}
+
+interface Debris { body: RAPIER.RigidBody; mesh: THREE.Mesh; life: number; def: (typeof BLOCKS)[BlockId] }
+interface Swimmer { mesh: THREE.Mesh; vel: THREE.Vector3; life: number; target: THREE.Vector3; phase: number }
+
+interface Ride {
+  boat: Boat
+  visual: BoatVisual
+  riderMeshes: THREE.Mesh[]
+  time: number
+  section: number
+  goldSections: number
+  goldAnimals: number
+  goldCoins: number
+  coins: number
+  checkpointS: number
+  sinkT: number
+  stuckT: number
+  stuckRef: number
+  repaired: boolean
+  ended: boolean
+  animals: AnimalId[]
+  hits: { block: number; t: number }[]
+  shake: number
+  startedAt: number
+}
+
+export class Game {
+  stage: Stage
+  phys!: Physics
+  river: River
+  obstacles!: Obstacles
+  particles: Particles
+  mode: Mode = 'dock'
+  ui!: UI
+  editor: Editor | null = null
+  ride: Ride | null = null
+  result: RideResult | null = null
+  paused = false
+  userPaused = false
+  dockVisual: BoatVisual | null = null
+  dockAnimals: THREE.Mesh[] = []
+  passengers: Partial<Record<AnimalId, number>> = {}
+  lastFind: Find | null = null
+  private waterMat!: THREE.ShaderMaterial
+  private fallsMat!: THREE.ShaderMaterial
+  private riverGroup!: THREE.Group
+  private debris: Debris[] = []
+  private swimmers: Swimmer[] = []
+  private acc = 0
+  private time = 0
+  private last = performance.now()
+  private camPos = new THREE.Vector3()
+  private camLook = new THREE.Vector3()
+  // build camera orbit
+  orbit = { yaw: 0.6, pitch: 0.65, dist: 13 }
+  // input
+  private keys = new Set<string>()
+  private steerPointers = new Map<number, number>()
+  boostQueued = false
+  private testT = 0
+  private chest: THREE.Group | null = null
+  buildStart = 0
+  buildPlaced = 0
+  buildRemoved = 0
+
+  constructor(canvas: HTMLCanvasElement, public save: SaveData) {
+    initModels()
+    const pal = WORLD1.palette
+    this.stage = new Stage(canvas, pal.sky, pal.fog)
+    this.river = new River(WORLD1)
+    this.particles = new Particles(this.stage.scene)
+    ensureInventoryCovers(save)
+    this.passengers = { ...save.lastPassengers }
+  }
+
+  async init(ui: UI) {
+    this.ui = ui
+    this.phys = new Physics()
+    this.river.buildColliders(this.phys)
+    const r = this.river.buildMeshes(this.stage.scene)
+    this.waterMat = r.water
+    this.fallsMat = r.falls
+    this.riverGroup = r.group
+    this.obstacles = new Obstacles(this.river, this.phys, this.stage.scene)
+    this.makeChest()
+    this.stage.setMode(this.save.settings.graphics)
+    this.bindInput()
+    this.enterDock()
+    // render a first frame so the dock is visible before game_ready
+    this.snapCamera()
+    this.stage.render()
+    requestAnimationFrame(() => this.loop())
+  }
+
+  // ================================================================ modes
+  enterDock() {
+    this.clearRide()
+    this.editor && this.stage.scene.remove(this.editor.group)
+    this.editor = null
+    this.mode = 'dock'
+    this.rebuildDockBoat()
+    audio.music('menu')
+    this.ui.show('dock')
+  }
+
+  rebuildDockBoat() {
+    if (this.dockVisual) { this.stage.scene.remove(this.dockVisual.group); this.dockVisual.dispose() }
+    for (const a of this.dockAnimals) a.removeFromParent()
+    this.dockAnimals = []
+    this.dockVisual = new BoatVisual(this.save.boat, plateDims(this.save))
+    this.stage.scene.add(this.dockVisual.group)
+    // show chosen passengers on seats
+    const seats = this.save.boat.blocks.filter((b) => typeOf(b) === 'seat')
+    const list = this.passengerList()
+    const dims = plateDims(this.save)
+    list.slice(0, seats.length).forEach((a, i) => {
+      const m = makeAnimal(a)
+      const s = seats[i]
+      m.position.set(s[0] - (dims[0] - 1) / 2, s[1] + 0.42, s[2] - (dims[1] - 1) / 2)
+      this.dockVisual!.group.add(m)
+      this.dockAnimals.push(m)
+    })
+  }
+
+  dockTransform(out = new THREE.Vector3()) {
+    const s = this.river.dockS
+    this.river.point(s, 0, 0, out)
+    return { pos: out, yaw: -this.river.sample(s).th }
+  }
+
+  editorRules(): EditorRules {
+    return {
+      dims: plateDims(this.save),
+      budget: blockBudget(this.save),
+      owned: (id) => (canUse(this.save, id) ? owned(this.save, id) : 0),
+      usable: (id) => canUse(this.save, id),
+    }
+  }
+
+  enterBuild() {
+    this.mode = 'build'
+    if (this.dockVisual) this.dockVisual.group.visible = false
+    this.editor = new Editor(this.save.boat, this.editorRules())
+    const { pos, yaw } = this.dockTransform()
+    this.editor.group.position.copy(pos).add(new THREE.Vector3(0, 0.35, 0))
+    this.editor.group.rotation.y = yaw
+    this.stage.scene.add(this.editor.group)
+    this.orbit = { yaw: 0.7, pitch: 0.7, dist: Math.max(11, plateDims(this.save)[1] * 1.6) }
+    this.editor.onChange = (err) => this.ui.updateBuild(err)
+    this.editor.onPlaced = () => { this.buildPlaced++; this.ui.onBlockPlaced() }
+    this.buildStart = performance.now()
+    this.buildPlaced = this.buildRemoved = 0
+    this.ui.show('build')
+  }
+
+  /** Leave build mode, keeping the edited boat. */
+  commitBuild() {
+    if (!this.editor) return
+    this.save.boat = cloneBp(this.editor.bp)
+    platform.track('build_exit', { blocks_placed: this.buildPlaced, blocks_removed: this.buildRemoved, seconds: Math.round((performance.now() - this.buildStart) / 1000) })
+    this.stage.scene.remove(this.editor.group)
+    this.editor = null
+    this.clampPassengers()
+    persist(this.save)
+  }
+
+  /** "Testen": 5 s in still water, no damage. */
+  startTest() {
+    if (!this.editor) return
+    const bp = cloneBp(this.editor.bp)
+    if (!bp.blocks.length) return
+    this.editor.group.visible = false
+    this.mode = 'test'
+    this.testT = 5
+    this.startRideInternal(bp, [], false)
+    this.ui.show('test')
+  }
+
+  endTest() {
+    this.clearRide()
+    this.mode = 'build'
+    if (this.editor) this.editor.group.visible = true
+    this.ui.show('build')
+  }
+
+  openBoarding() {
+    this.mode = 'board'
+    this.clampPassengers()
+    this.ui.show('board')
+  }
+
+  capacity() {
+    const st = stats(this.save.boat)
+    return { seats: st.seats, deck: st.deckSpots, total: st.seats + st.deckSpots }
+  }
+
+  passengerList(): AnimalId[] {
+    const out: AnimalId[] = []
+    for (const a of this.save.animals) for (let i = 0; i < (this.passengers[a] ?? 0); i++) out.push(a)
+    return out
+  }
+
+  clampPassengers() {
+    const cap = this.capacity().total
+    let n = 0
+    for (const a of this.save.animals) {
+      const v = Math.max(0, Math.min(this.passengers[a] ?? 0, cap - n))
+      this.passengers[a] = v
+      n += v
+    }
+  }
+
+  startRide() {
+    this.clampPassengers()
+    this.save.lastPassengers = { ...this.passengers }
+    if (this.dockVisual) this.dockVisual.group.visible = false
+    const animals = this.passengerList()
+    this.mode = 'ride'
+    this.obstacles.resetCoins()
+    this.startRideInternal(cloneBp(this.save.boat), animals, true)
+    const st = stats(this.save.boat)
+    platform.track('run_start', { world: 1, blocks: st.blocks, passengers: animals.length })
+    platform.message('level_started', 1)
+    audio.music('ride_1')
+    this.ui.show('ride')
+  }
+
+  private startRideInternal(bp: Blueprint, animals: AnimalId[], current: boolean, atS?: number) {
+    const dims = plateDims(this.save)
+    const s = atS ?? this.river.dockS
+    const pos = this.river.point(s, 0, -0.2)
+    const yaw = -this.river.sample(s).th
+    const boat = new Boat(this.phys, bp, dims, this.save.upgrades.hull, pos, yaw, animals, {
+      onDamage: (i, amount, at) => this.onBlockDamage(i, amount, at),
+      onDestroyed: (i, at) => this.onBlockDestroyed(i, at),
+      onSplash: (at, v) => {
+        this.particles.emit(at, 10, [0xffffff, 0xbfefff], { speed: 5, up: 4, size: 0.25 })
+        audio.play('splash', Math.min(1, v / 12))
+      },
+      onRiderLost: (ri) => this.onRiderLost(ri),
+    })
+    boat.current = current
+    boat.s = s
+    if (current) {
+      const tan = this.river.tangent(s)
+      const v0 = Math.max(2, this.river.sample(s).cur)
+      boat.body.setLinvel({ x: tan.x * v0, y: 0, z: tan.z * v0 }, true)
+    }
+    const visual = new BoatVisual(bp, dims)
+    this.stage.scene.add(visual.group)
+    const riderMeshes = boat.riders.map((r) => {
+      const m = makeAnimal(r.animal)
+      const b = boat.blocks[r.block]
+      m.position.copy(b.local)
+      m.position.y += r.seated ? -0.08 : b.def.height / 2
+      visual.group.add(m)
+      return m
+    })
+    this.ride = {
+      boat, visual, riderMeshes, time: 0, section: 0, goldSections: 0, goldAnimals: 0, goldCoins: 0, coins: 0,
+      checkpointS: s, sinkT: 0, stuckT: 0, stuckRef: s, repaired: this.ride?.repaired ?? false, ended: false,
+      animals, hits: [], shake: 0, startedAt: performance.now(),
+    }
+    this.acc = 0
+  }
+
+  clearRide() {
+    if (!this.ride) return
+    this.ride.boat.dispose()
+    this.stage.scene.remove(this.ride.visual.group)
+    this.ride.visual.dispose()
+    this.ride = null
+    for (const d of this.debris) { this.phys.world.removeRigidBody(d.body); d.mesh.removeFromParent() }
+    this.debris = []
+    for (const s of this.swimmers) s.mesh.removeFromParent()
+    this.swimmers = []
+  }
+
+  // ================================================================ ride events
+  private onBlockDamage(i: number, _amount: number, at: THREE.Vector3) {
+    if (!this.ride) return
+    if (this.mode === 'test') return
+    const b = this.ride.boat.blocks[i]
+    this.ride.visual.tint(i, new THREE.Color(0xff4040))
+    this.ride.hits.push({ block: i, t: 0.15 })
+    this.particles.emit(at, 5, [BLOCKS[b.def.id].color, 0xffffff], { speed: 4, up: 2.5, size: 0.14 })
+    const snd = b.def.id === 'stone' ? 'hit_stone' : b.def.id === 'motor' || b.def.id === 'magnet' ? 'hit_metal' : 'hit_wood'
+    audio.play(snd)
+  }
+
+  private onBlockDestroyed(i: number, at: THREE.Vector3) {
+    const ride = this.ride
+    if (!ride) return
+    const b = ride.boat.blocks[i]
+    ride.visual.hideBlock(i)
+    this.particles.emit(at, 16, [blockColor(b.entry).getHex(), 0xffffff, 0x8a5a2b], { speed: 6, up: 4, size: 0.2, life: 1.1 })
+    audio.play('break')
+    vibrate(40, this.save.settings.vibration)
+    // drifting debris for 3 s
+    const q = ride.boat.quaternion()
+    const body = this.phys.world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic().setTranslation(at.x, at.y, at.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setLinearDamping(0.5).setAngularDamping(0.5),
+    )
+    const lv = ride.boat.body.linvel()
+    body.setLinvel({ x: lv.x + (Math.random() - 0.5) * 2, y: 2, z: lv.z + (Math.random() - 0.5) * 2 }, true)
+    const c = this.phys.world.createCollider(RAPIER.ColliderDesc.cuboid(0.4, b.def.height / 2 - 0.05, 0.4).setMass(b.def.weight), body)
+    this.phys.tag(c, { kind: 'debris' })
+    const mesh = new THREE.Mesh(blockGeo(b.def.id), blockMat(b.def.id))
+    mesh.scale.setScalar(0.85)
+    this.stage.scene.add(mesh)
+    this.debris.push({ body, mesh, life: 3, def: b.def })
+    while (this.debris.length > MAX_DEBRIS) {
+      const d = this.debris.shift()!
+      this.phys.world.removeRigidBody(d.body)
+      d.mesh.removeFromParent()
+    }
+  }
+
+  private onRiderLost(ri: number) {
+    const ride = this.ride
+    if (!ride) return
+    const m = ride.riderMeshes[ri]
+    const wp = new THREE.Vector3()
+    m.getWorldPosition(wp)
+    m.removeFromParent()
+    m.position.copy(wp)
+    this.stage.scene.add(m)
+    const proj = this.river.project(wp.x, wp.z, ride.boat.s)
+    const side = proj.lat >= 0 ? 1 : -1
+    const sm = this.river.sample(proj.s)
+    const target = this.river.point(proj.s + 4, side * (sm.w / 2 + 1), 0.3)
+    const lv = ride.boat.body.linvel()
+    this.swimmers.push({ mesh: m, vel: new THREE.Vector3(lv.x * 0.6 + side * 2, 4, lv.z * 0.6), life: 4, target, phase: 0 })
+    audio.play('animal_fall')
+    this.ui.flashAnimals()
+  }
+
+  // ================================================================ loop
+  private loop() {
+    requestAnimationFrame(() => this.loop())
+    const now = performance.now()
+    const dt = Math.min(0.1, (now - this.last) / 1000)
+    this.last = now
+    this.stage.trackFps(dt)
+    const frozen = this.paused || this.userPaused || platform.paused
+    if (!frozen) this.update(dt)
+    this.stage.render()
+  }
+
+  private update(dt: number) {
+    this.time += dt
+    this.waterMat.uniforms.uTime.value = this.time
+    this.fallsMat.uniforms.uTime.value = this.time
+    this.waterMat.uniforms.uDetail.value = this.stage.quality === 'low' ? 0.3 : 1
+    this.obstacles.update(this.time)
+    this.riverGroup.traverse((o) => {
+      if (o.userData.pulse) (o as THREE.Mesh).scale.setScalar(1 + Math.sin(this.time * 5) * 0.04)
+    })
+    if ((this.mode === 'ride' || this.mode === 'test') && this.ride && !this.ride.ended) {
+      this.acc += dt
+      let steps = 0
+      while (this.acc >= FIXED_DT && steps < 5) {
+        this.fixedStep()
+        this.acc -= FIXED_DT
+        steps++
+      }
+      if (steps === 5) this.acc = 0
+      if (steps) this.updateRide(steps * FIXED_DT)
+    } else if (this.ride && this.ride.ended) {
+      // keep visuals synced while the result screen is open
+      this.syncBoatVisual()
+    }
+    this.updateDebris(dt)
+    this.updateSwimmers(dt)
+    this.particles.update(dt)
+    if (this.mode === 'dock' || this.mode === 'board') this.animateDock()
+    if (this.editor) this.editor.update(dt)
+    if (this.chest) this.animateChest(dt)
+    this.updateCamera(dt)
+  }
+
+  private fixedStep() {
+    const ride = this.ride!
+    const steer = this.steerInput()
+    const boost = this.boostQueued
+    this.boostQueued = false
+    const hadRocket = ride.boat.rocketTime > 0
+    ride.boat.step(FIXED_DT, this.river, this.mode === 'ride' ? steer : 0, boost && this.mode === 'ride')
+    if (!hadRocket && ride.boat.rocketTime > 0) {
+      audio.play('rocket')
+      this.ui.updateRideHud()
+    }
+    for (const d of this.debris) this.floatDebris(d)
+    ride.boat.snapshot()
+    this.phys.step()
+    this.phys.events.drainCollisionEvents((h1, h2, started) => {
+      if (!started || !this.ride || this.mode !== 'ride') return
+      const b = ride.boat
+      let bi = b.blockForCollider(h1), other = h2
+      if (bi === undefined) { bi = b.blockForCollider(h2); other = h1 }
+      if (bi === undefined) return
+      const tag = this.phys.tags.get(other)
+      if (!tag || tag.kind === 'block' || tag.kind === 'debris' || tag.kind === 'bed') return
+      const oc = this.phys.world.getCollider(other)
+      const ov = new THREE.Vector3()
+      const parent = oc?.parent()
+      if (parent && parent.isKinematic()) {
+        const v = parent.linvel()
+        ov.set(v.x, v.y, v.z)
+      }
+      let normal: THREE.Vector3 | null = null
+      const bc = this.phys.world.getCollider(h1 === other ? h2 : h1)
+      if (bc && oc) {
+        this.phys.world.contactPair(bc, oc, (manifold) => {
+          const n = manifold.normal()
+          if (n && (n.x || n.y || n.z)) normal = new THREE.Vector3(n.x, n.y, n.z)
+        })
+      }
+      const speed = b.impact(bi, ov, normal, tag.kind === 'bank' ? 0.5 : 1)
+      if (speed > HARD_HIT_SPEED) {
+        b.checkRiders(true)
+        ride.shake = Math.min(0.6, ride.shake + 0.35)
+        vibrate(60, this.save.settings.vibration)
+      }
+    })
+  }
+
+  private floatDebris(d: Debris) {
+    const t = d.body.translation()
+    const pr = this.river.project(t.x, t.z, this.ride?.boat.s ?? 0)
+    const sm = this.river.sample(pr.s)
+    const frac = Math.min(1, Math.max(0, (sm.lvl - (t.y - d.def.height / 2)) / d.def.height))
+    if (frac <= 0) return
+    const tan = this.river.tangent(pr.s)
+    const v = d.body.linvel()
+    d.body.applyImpulse({
+      x: -(v.x - tan.x * sm.cur) * 3 * frac * FIXED_DT * d.def.weight,
+      y: (d.def.buoyancy * frac * 9.81 - v.y * 4 * frac * d.def.weight) * FIXED_DT,
+      z: -(v.z - tan.z * sm.cur) * 3 * frac * FIXED_DT * d.def.weight,
+    }, true)
+  }
+
+  private updateDebris(dt: number) {
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const d = this.debris[i]
+      d.life -= dt
+      const t = d.body.translation(), r = d.body.rotation()
+      d.mesh.position.set(t.x, t.y, t.z)
+      d.mesh.quaternion.set(r.x, r.y, r.z, r.w)
+      if (d.life < 0.5) d.mesh.scale.setScalar(Math.max(0.01, d.life / 0.5) * 0.85)
+      if (d.life <= 0) {
+        this.phys.world.removeRigidBody(d.body)
+        d.mesh.removeFromParent()
+        this.debris.splice(i, 1)
+      }
+    }
+  }
+
+  private updateSwimmers(dt: number) {
+    for (let i = this.swimmers.length - 1; i >= 0; i--) {
+      const s = this.swimmers[i]
+      s.life -= dt
+      const p = s.mesh.position
+      const pr = this.river.project(p.x, p.z, 0)
+      const lvl = this.river.levelAt(pr.s)
+      if (s.phase === 0) {
+        s.vel.y -= 9.8 * dt
+        p.addScaledVector(s.vel, dt)
+        s.mesh.rotation.x += dt * 8
+        if (p.y < lvl) {
+          s.phase = 1
+          this.particles.emit(p.clone(), 8, 0xffffff, { speed: 3, up: 3, size: 0.18 })
+          s.mesh.rotation.x = 0
+        }
+      } else {
+        // paddle happily to the shore
+        const dir = s.target.clone().sub(p).setY(0)
+        const dist = dir.length()
+        if (dist > 0.3) p.addScaledVector(dir.normalize(), Math.min(dist, 2.5 * dt))
+        p.y = lvl - 0.25 + Math.sin(this.time * 9) * 0.06
+        s.mesh.rotation.y = Math.atan2(-dir.x, -dir.z)
+        s.mesh.rotation.z = Math.sin(this.time * 9) * 0.25
+      }
+      if (s.life < 0.5) s.mesh.scale.setScalar(Math.max(0.01, s.life / 0.5))
+      if (s.life <= 0) {
+        s.mesh.removeFromParent()
+        this.swimmers.splice(i, 1)
+      }
+    }
+  }
+
+  private syncBoatVisual() {
+    const ride = this.ride!
+    const t = ride.boat.body.translation(), r = ride.boat.body.rotation()
+    ride.visual.group.position.set(t.x, t.y, t.z)
+    ride.visual.group.quaternion.set(r.x, r.y, r.z, r.w)
+  }
+
+  private updateRide(dt: number) {
+    const ride = this.ride!
+    const boat = ride.boat
+    ride.time += dt
+    this.syncBoatVisual()
+    // restore damage tint
+    for (let i = ride.hits.length - 1; i >= 0; i--) {
+      ride.hits[i].t -= dt
+      if (ride.hits[i].t <= 0) {
+        const b = boat.blocks[ride.hits[i].block]
+        if (b.alive) ride.visual.tint(ride.hits[i].block, blockColor(b.entry))
+        ride.hits.splice(i, 1)
+      }
+    }
+    // animals wobble with the waves
+    ride.riderMeshes.forEach((m, i) => {
+      if (!boat.riders[i].aboard) return
+      m.rotation.z = Math.sin(this.time * 3 + i) * 0.12
+      m.position.y = boat.blocks[boat.riders[i].block].local.y + (boat.riders[i].seated ? -0.08 : boat.blocks[boat.riders[i].block].def.height / 2) + Math.abs(Math.sin(this.time * 6 + i)) * 0.04
+    })
+    // rocket flame
+    if (boat.rocketTime > 0) {
+      for (const b of boat.blocks) {
+        if (!b.alive || b.def.id !== 'rocket') continue
+        const back = new THREE.Vector3(0, 0, 0.7).applyAxisAngle(new THREE.Vector3(0, 1, 0), -b.entry[4] * Math.PI / 2).add(b.local)
+        this.particles.emit(boat.worldOf(back), 2, [0xffb02e, 0xff6a2e, 0xfff1a0], { speed: 1, up: 0.5, size: 0.22, life: 0.35, gravity: 0 })
+      }
+    }
+    if (this.mode === 'test') {
+      this.testT -= dt
+      this.ui.updateTest(this.testT, stats(this.editor?.bp ?? this.save.boat), boat.topAboveWater(this.river))
+      if (this.testT <= 0) this.endTest()
+      return
+    }
+    boat.checkRiders(false)
+    // checkpoints
+    const starts = this.river.sectionStarts
+    while (ride.section < starts.length && boat.s >= starts[ride.section]) {
+      ride.section++
+      const wf = WORLD_FACTOR[0]
+      ride.goldSections += sectionGold(ride.section) * wf
+      const aboard = boat.riders.filter((r) => r.aboard)
+      for (const r of aboard) ride.goldAnimals += GOLD_PER_ANIMAL_CHECKPOINT * wf * (r.seated ? 1 : DECK_BONUS)
+      ride.checkpointS = starts[ride.section - 1] + 2
+      platform.track('section_reached', { world: 1, section: ride.section })
+      audio.play('checkpoint')
+      this.particles.emit(this.river.point(starts[ride.section - 1], 0, 4.5), 30, [0xffd34d, 0xe5533d, 0x47b6e6, 0x6cc551], { speed: 8, up: 3, size: 0.22, life: 1.4 })
+      this.ui.toastGold(sectionGold(ride.section) * wf + aboard.length * GOLD_PER_ANIMAL_CHECKPOINT * wf)
+      if (ride.section > (this.save.bestSection[1] ?? 0)) this.ui.toast(this.ui.sectionReachedText(ride.section))
+    }
+    // coins & magnet
+    this.collectCoins(dt)
+    // end conditions
+    if (boat.s >= this.river.finishS) return this.endRide('finish')
+    if (boat.aliveCount < MIN_BLOCKS) return this.endRide('destroyed')
+    if (boat.topAboveWater(this.river) < 0) ride.sinkT += dt
+    else ride.sinkT = 0
+    if (ride.sinkT > SINK_TIME) return this.endRide('sunk')
+    if (ride.time > 3) {
+      if (boat.s - ride.stuckRef > STUCK_DIST) { ride.stuckRef = boat.s; ride.stuckT = 0 }
+      else ride.stuckT += dt
+      if (ride.stuckT > STUCK_TIME) return this.endRide('stuck')
+    }
+    this.stage.follow(this.ride!.visual.group.position)
+    this.ui.updateRideHud()
+  }
+
+  private collectCoins(dt: number) {
+    const ride = this.ride!
+    const boat = ride.boat
+    const magnets = boat.blocks.filter((b) => b.alive && b.def.id === 'magnet').length
+    const range = magnets ? magnetRange(this.save.upgrades.magnetRange) : 0
+    const center = ride.visual.group.position
+    const wp = new THREE.Vector3()
+    for (const c of this.obstacles.coins) {
+      if (c.taken) continue
+      const d = c.pos.distanceTo(center)
+      if (d > 25) continue
+      if (magnets && d < range) {
+        c.pulled = true
+      }
+      if (c.pulled) c.pos.lerp(center, Math.min(1, dt * 6))
+      let hit = d < 1.2
+      if (!hit) for (const b of boat.blocks) {
+        if (!b.alive) continue
+        if (boat.worldOf(b.local, wp).distanceTo(c.pos) < 1.15) { hit = true; break }
+      }
+      if (hit) {
+        c.taken = true
+        ride.coins++
+        ride.goldCoins += c.value * WORLD_FACTOR[0]
+        audio.play('coin', 0.6)
+        this.particles.emit(c.pos.clone(), 5, [0xffd34d, 0xfff1a0], { speed: 2, up: 2, size: 0.12, life: 0.5 })
+      }
+    }
+  }
+
+  endRide(reason: EndReason) {
+    const ride = this.ride
+    if (!ride || ride.ended) return
+    ride.ended = true
+    const aboard = ride.boat.riders.filter((r) => r.aboard)
+    let arrival = 0
+    if (reason === 'finish') for (const r of aboard) arrival += ANIMALS[r.animal].arrivalBonus * (r.seated ? 1 : DECK_BONUS) * WORLD_FACTOR[0]
+    const prevBest = this.save.bestSection[1] ?? 0
+    const reached = reason === 'finish' ? 10 : ride.section
+    const res: RideResult = {
+      reason,
+      section: reached,
+      sectionGold: Math.round(ride.goldSections),
+      animalGold: Math.round(ride.goldAnimals),
+      coinGold: Math.round(ride.goldCoins),
+      arrivalGold: Math.round(arrival),
+      rescued: reason === 'finish' ? aboard.length : 0,
+      passengers: ride.animals.length,
+      time: ride.time,
+      total: 0,
+      doubled: false,
+      newBest: reached > prevBest,
+      canRepair: reason !== 'finish' && reason !== 'quit' && !ride.repaired,
+    }
+    res.total = res.sectionGold + res.animalGold + res.coinGold + res.arrivalGold
+    this.result = res
+    this.mode = 'result'
+    platform.message(reason === 'finish' ? 'level_completed' : 'level_failed', 1)
+    if (reason === 'finish') {
+      audio.music('victory')
+      this.particles.emit(ride.visual.group.position.clone().add(new THREE.Vector3(0, 3, 0)), 80, [0xffd34d, 0xe5533d, 0x47b6e6, 0x6cc551, 0xff6fa8], { speed: 10, up: 7, size: 0.25, life: 2 })
+    }
+    this.ui.show('result')
+  }
+
+  /** Bank gold & progress; called when leaving the result screen. */
+  finalizeResult() {
+    const res = this.result
+    if (!res) return
+    const s = this.save
+    s.gold += res.total * (res.doubled ? 2 : 1)
+    s.rides++
+    s.rescued += res.rescued
+    if (res.section > (s.bestSection[1] ?? 0)) s.bestSection[1] = res.section
+    const firstHarbor = res.reason === 'finish' && !s.harborReached.includes(1)
+    if (res.reason === 'finish') {
+      if (firstHarbor) {
+        s.harborReached.push(1)
+        platform.track('world_unlocked', { world: 2 })
+      }
+      if (!s.bestTime[1] || res.time < s.bestTime[1]) s.bestTime[1] = res.time
+    }
+    platform.track('run_end', {
+      reason: res.reason, world: 1, section: res.section, passengers_saved: res.rescued,
+      gold: res.total * (res.doubled ? 2 : 1),
+    })
+    persist(s)
+    this.result = null
+  }
+
+  /** Rewarded "Repair & continue": fresh boat at the last checkpoint. */
+  repairAndContinue() {
+    const ride = this.ride
+    if (!ride) return
+    const keep = { section: ride.section, goldSections: ride.goldSections, goldAnimals: ride.goldAnimals, goldCoins: ride.goldCoins, coins: ride.coins, time: ride.time }
+    const animals = ride.boat.riders.filter((r) => r.aboard).map((r) => r.animal)
+    const allAnimals = ride.animals
+    const s = ride.checkpointS
+    this.clearRide()
+    this.startRideInternal(cloneBp(this.save.boat), animals, true, s)
+    const r = this.ride!
+    Object.assign(r, keep)
+    r.repaired = true
+    r.animals = allAnimals
+    r.stuckRef = s
+    this.result = null
+    this.mode = 'ride'
+    this.ui.show('ride')
+  }
+
+  goToHarbor() {
+    this.mode = 'harbor'
+    this.clearRide()
+    if (this.chest) {
+      const p = this.river.point(this.river.harborStart + 20, 9, 1.1)
+      this.chest.position.copy(p)
+      this.chest.rotation.y = -this.river.sample(this.river.harborStart + 20).th - Math.PI / 2
+      this.chest.visible = true
+      this.chest.userData.open = 0
+      this.chest.userData.opening = false
+    }
+    this.ui.show('harbor')
+  }
+
+  openChest(): Find {
+    const f = harborChest(this.save, 1)
+    applyFind(this.save, f)
+    this.lastFind = f
+    if (this.chest) this.chest.userData.opening = true
+    audio.play('chest')
+    const p = this.chest ? this.chest.position.clone().add(new THREE.Vector3(0, 1.5, 0)) : new THREE.Vector3()
+    this.particles.emit(p, 60, [0xffd34d, 0xe5533d, 0x47b6e6, 0x6cc551, 0xff6fa8], { speed: 7, up: 8, size: 0.2, life: 2 })
+    persist(this.save)
+    return f
+  }
+
+  bonusFind(): Find {
+    const f: Find = { gold: 0, blocks: blockPack(this.save, 6), parts: [] }
+    applyFind(this.save, f)
+    persist(this.save)
+    return f
+  }
+
+  leaveHarbor() {
+    if (this.chest) this.chest.visible = false
+    platform.interstitial('world_change')
+    this.enterDock()
+  }
+
+  private makeChest() {
+    const g = new THREE.Group()
+    const wood = new THREE.MeshLambertMaterial({ color: 0xc98a4b, flatShading: true })
+    const gold = new THREE.MeshLambertMaterial({ color: 0xffc928, emissive: 0x553300 })
+    const base = new THREE.Mesh(new THREE.BoxGeometry(2, 1.1, 1.3), wood)
+    base.position.y = 0.55
+    const lidPivot = new THREE.Group()
+    lidPivot.position.set(0, 1.1, 0.65)
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 2, 10, 1, false, 0, Math.PI), wood)
+    lid.rotation.z = Math.PI / 2
+    lid.position.z = -0.65
+    lidPivot.add(lid)
+    const lock = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.45, 0.1), gold)
+    lock.position.set(0, 0.95, -0.68)
+    const pile = new THREE.Mesh(new THREE.SphereGeometry(0.8, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), gold)
+    pile.scale.set(1.1, 0.4, 0.7)
+    pile.position.y = 1.0
+    g.add(base, lidPivot, lock, pile)
+    g.userData.lid = lidPivot
+    g.visible = false
+    this.chest = g
+    this.stage.scene.add(g)
+  }
+
+  private animateChest(dt: number) {
+    const c = this.chest!
+    if (!c.visible) return
+    if (c.userData.opening) c.userData.open = Math.min(1, c.userData.open + dt * 1.5)
+    const lid = c.userData.lid as THREE.Group
+    lid.rotation.x = -c.userData.open * 1.9
+    c.scale.setScalar(1 + (c.userData.opening ? 0 : Math.sin(this.time * 4) * 0.03))
+  }
+
+  private animateDock() {
+    if (!this.dockVisual) return
+    const { pos, yaw } = this.dockTransform()
+    const g = this.dockVisual.group
+    g.position.copy(pos).add(new THREE.Vector3(0, -0.45 + Math.sin(this.time * 1.4) * 0.06, 0))
+    g.rotation.set(Math.sin(this.time * 1.1) * 0.025, yaw, Math.sin(this.time * 0.9) * 0.03)
+    this.dockVisual.group.visible = true
+    this.dockAnimals.forEach((a, i) => { a.rotation.z = Math.sin(this.time * 2 + i) * 0.1 })
+    this.stage.follow(g.position)
+  }
+
+  // ================================================================ camera
+  snapCamera() {
+    this.updateCamera(1, true)
+  }
+
+  private updateCamera(dt: number, snap = false) {
+    const cam = this.stage.camera
+    const portrait = this.stage.aspect < 1
+    const desired = new THREE.Vector3()
+    const look = new THREE.Vector3()
+    if (this.mode === 'build' || (this.mode === 'test' && !this.ride)) {
+      const c = this.editor?.group.position ?? this.dockTransform().pos
+      const yawBase = this.dockTransform().yaw
+      const h = plateDims(this.save)[2] / 2
+      look.copy(c).add(new THREE.Vector3(0, h * 0.6, 0))
+      const d = this.orbit.dist * (portrait ? 1.35 : 1)
+      const yw = this.orbit.yaw + yawBase
+      desired.set(
+        look.x + Math.sin(yw) * Math.cos(this.orbit.pitch) * d,
+        look.y + Math.sin(this.orbit.pitch) * d,
+        look.z + Math.cos(yw) * Math.cos(this.orbit.pitch) * d,
+      )
+      this.stage.follow(c)
+      snap = true
+    } else if ((this.mode === 'ride' || this.mode === 'test' || this.mode === 'result') && this.ride) {
+      const p = this.ride.visual.group.position
+      const tan = this.river.tangent(this.ride.boat.s + 3)
+      const dims = plateDims(this.save)
+      const dist = (10 + dims[1] * 0.4) * (portrait ? 1.55 : 1)
+      const height = (5.5 + dims[1] * 0.2) * (portrait ? 1.45 : 1)
+      desired.copy(p).addScaledVector(tan, -dist).add(new THREE.Vector3(0, height, 0))
+      // stay above the water upstream of a waterfall
+      const camS = this.ride.boat.s - dist
+      desired.y = Math.max(desired.y, this.river.levelAt(camS) + height * 0.8)
+      look.copy(p).addScaledVector(tan, portrait ? 9 : 6).add(new THREE.Vector3(0, 0.5, 0))
+      if (this.ride.shake > 0) {
+        this.ride.shake = Math.max(0, this.ride.shake - dt * 1.5)
+        desired.add(new THREE.Vector3((Math.random() - 0.5) * this.ride.shake, (Math.random() - 0.5) * this.ride.shake, 0))
+      }
+    } else if (this.mode === 'harbor' && this.chest) {
+      const p = this.chest.position
+      const s = this.river.harborStart + 20
+      const tan = this.river.tangent(s)
+      const right = new THREE.Vector3(-tan.z, 0, tan.x)
+      desired.copy(p).addScaledVector(right, -6 * (portrait ? 1.5 : 1)).addScaledVector(tan, -2).add(new THREE.Vector3(0, 5 * (portrait ? 1.4 : 1), 0))
+      look.copy(p).add(new THREE.Vector3(0, portrait ? -2.5 : -1.6, 0))
+    } else {
+      // dock: three-quarter view of the boat with the river ahead
+      const { pos } = this.dockTransform()
+      const s = this.river.dockS
+      const tan = this.river.tangent(s)
+      const right = new THREE.Vector3(-tan.z, 0, tan.x)
+      const dims = plateDims(this.save)
+      const k = (portrait ? 1.6 : 1) * (0.8 + dims[1] * 0.06)
+      desired.copy(pos).addScaledVector(tan, -9 * k).addScaledVector(right, 6 * k).add(new THREE.Vector3(0, 5.5 * k, 0))
+      look.copy(pos).addScaledVector(tan, 3).add(new THREE.Vector3(0, 0.5, 0))
+    }
+    const a = snap ? 1 : 1 - Math.exp(-dt * 4)
+    this.camPos.lerp(desired, a)
+    this.camLook.lerp(look, a)
+    cam.position.copy(this.camPos)
+    cam.lookAt(this.camLook)
+  }
+
+  // ================================================================ input
+  private steerInput() {
+    let s = 0
+    if (this.keys.has('a') || this.keys.has('arrowleft')) s -= 1
+    if (this.keys.has('d') || this.keys.has('arrowright')) s += 1
+    for (const v of this.steerPointers.values()) s += v
+    return Math.max(-1, Math.min(1, s))
+  }
+
+  get steering() { return this.steerInput() }
+
+  private bindInput() {
+    const canvas = this.stage.canvas
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase()
+      this.keys.add(k)
+      this.ui.onKey(e)
+    })
+    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()))
+    window.addEventListener('blur', () => { this.keys.clear(); this.steerPointers.clear() })
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+
+    const ptrs = new Map<number, { x: number; y: number; sx: number; sy: number; t: number; button: number }>()
+    let pinch0 = 0
+    let dragging = false
+    const ndc = (x: number, y: number) => new THREE.Vector2((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1)
+
+    canvas.addEventListener('pointerdown', (e) => {
+      canvas.setPointerCapture(e.pointerId)
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), button: e.button })
+      if (ptrs.size === 2) {
+        const [a, b] = [...ptrs.values()]
+        pinch0 = Math.hypot(a.x - b.x, a.y - b.y)
+      }
+      if (this.mode === 'ride') {
+        let dir: number
+        if (e.pointerType === 'mouse' && this.ride) {
+          const sp = this.ride.visual.group.position.clone().project(this.stage.camera)
+          const bx = (sp.x + 1) / 2 * window.innerWidth
+          dir = e.clientX < bx ? -1 : 1
+        } else dir = e.clientX < window.innerWidth / 2 ? -1 : 1
+        this.steerPointers.set(e.pointerId, dir)
+        this.ui.tutorialSteered()
+      }
+      dragging = false
+    })
+    canvas.addEventListener('pointermove', (e) => {
+      const p = ptrs.get(e.pointerId)
+      if (this.mode === 'build' && this.editor && !p) {
+        this.editor.hover(e.pointerType === 'mouse' ? ndc(e.clientX, e.clientY) : null, this.stage.camera)
+      }
+      if (!p) return
+      const dx = e.clientX - p.x, dy = e.clientY - p.y
+      p.x = e.clientX
+      p.y = e.clientY
+      if (this.mode !== 'build') return
+      if (ptrs.size === 2) {
+        const [a, b] = [...ptrs.values()]
+        const d = Math.hypot(a.x - b.x, a.y - b.y)
+        if (pinch0 > 0) this.zoom(pinch0 / d)
+        pinch0 = d
+        dragging = true
+        return
+      }
+      if (Math.hypot(e.clientX - p.sx, e.clientY - p.sy) > 8) dragging = true
+      if (dragging) {
+        this.orbit.yaw -= dx * 0.008
+        this.orbit.pitch = Math.min(1.45, Math.max(0.15, this.orbit.pitch + dy * 0.006))
+        this.editor?.hover(null, this.stage.camera)
+      }
+    })
+    const up = (e: PointerEvent) => {
+      const p = ptrs.get(e.pointerId)
+      ptrs.delete(e.pointerId)
+      this.steerPointers.delete(e.pointerId)
+      if (ptrs.size < 2) pinch0 = 0
+      if (!p) return
+      if (this.mode === 'build' && this.editor && !dragging && performance.now() - p.t < 600 && ptrs.size === 0) {
+        const before = this.editor.bp.blocks.length
+        this.editor.tap(ndc(e.clientX, e.clientY), this.stage.camera, p.button)
+        if (this.editor.bp.blocks.length < before) { this.buildRemoved++; audio.play('remove') }
+        else if (this.editor.bp.blocks.length > before) audio.play('place')
+        if (e.pointerType === 'mouse') this.editor.hover(ndc(e.clientX, e.clientY), this.stage.camera)
+      }
+    }
+    canvas.addEventListener('pointerup', up)
+    canvas.addEventListener('pointercancel', up)
+    canvas.addEventListener('wheel', (e) => {
+      if (this.mode !== 'build') return
+      e.preventDefault()
+      this.zoom(e.deltaY > 0 ? 1.1 : 0.9)
+    }, { passive: false })
+  }
+
+  zoom(f: number) {
+    this.orbit.dist = Math.min(30, Math.max(6, this.orbit.dist * f))
+  }
+
+  rotateCam(d: number) {
+    this.orbit.yaw += d
+  }
+
+  hpPercent() {
+    if (!this.ride) return 100
+    let hp = 0, max = 0
+    for (const b of this.ride.boat.blocks) { max += b.maxHp; hp += b.alive ? Math.max(0, b.hp) : 0 }
+    return max ? Math.round(hp / max * 100) : 0
+  }
+}

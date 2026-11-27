@@ -1,0 +1,756 @@
+import { icon, blockIcon } from './icons'
+import { t, fmt, LANGUAGES, setLanguage, lang } from '../i18n'
+import type { Game } from '../core/game'
+import {
+  ANIMALS, ANIMAL_ORDER, BLOCKS, BLOCK_ORDER, CAPTAIN_CRATE_COOLDOWN_MS, COLORS, SHIPYARD_SIZES, UPGRADES, budgetForLevel, hullMultiplier, magnetRange,
+  type AnimalId, type BlockId,
+} from '../config/data'
+import { blockBudget, canUse, isAvailable, owned, persist, plateDims } from '../core/save'
+import { countByType, stats, TEMPLATES, cloneBp, type BoatStats } from '../build/blueprint'
+import { Editor, type PlaceError } from '../build/editor'
+import { buyBlock, buyUpgrade, unlockPart, upgradeCost, blockPack, applyFind, type Find } from '../economy/economy'
+import { platform } from '../platform/bridge'
+import { audio } from '../audio/audio'
+
+type Screen = 'dock' | 'build' | 'board' | 'ride' | 'test' | 'result' | 'harbor'
+type ModalKind = 'shop' | 'settings' | 'animals' | 'pause' | 'templates' | 'colors' | null
+
+const animalColor: Record<AnimalId, string> = { penguin: '#2b2f3a', cat: '#f0a04b' }
+const hex = (n: number) => '#' + n.toString(16).padStart(6, '0')
+
+export class UI {
+  root: HTMLElement
+  screen: Screen = 'dock'
+  private layer: HTMLElement
+  private modalLayer: HTMLElement
+  private toasts: HTMLElement
+  private hand: HTMLElement
+  modal: ModalKind = null
+  private shopTab: 'blocks' | 'parts' | 'upgrades' = 'blocks'
+  private steeredTime = 0
+  private tutPlaced = 0
+  private resultBusy = false
+  private harborFind: Find | null = null
+  private harborBonus: Find | null = null
+
+  constructor(private game: Game) {
+    this.root = document.getElementById('ui')!
+    this.layer = document.createElement('div')
+    this.modalLayer = document.createElement('div')
+    this.toasts = document.createElement('div')
+    this.toasts.className = 'toasts'
+    this.hand = document.createElement('div')
+    this.hand.className = 'hand'
+    this.hand.innerHTML = icon('hand')
+    this.hand.style.display = 'none'
+    this.root.append(this.layer, this.modalLayer, this.toasts)
+    document.body.append(this.hand)
+    this.root.addEventListener('click', (e) => {
+      const el = (e.target as HTMLElement).closest('[data-a]') as HTMLElement | null
+      if (!el || (el as HTMLButtonElement).disabled) return
+      audio.play('click', 0.5)
+      this.action(el.dataset.a!, el.dataset.v)
+    })
+    this.root.addEventListener('change', (e) => {
+      const el = e.target as HTMLSelectElement
+      if (el.dataset.c) this.action(el.dataset.c, el.value)
+    })
+    setInterval(() => this.updateHand(), 150)
+    setInterval(() => { if (this.screen === 'dock' && !this.modal) this.updateCrate() }, 1000)
+  }
+
+  private get s() { return this.game.save }
+
+  // ================================================================ screens
+  show(screen: Screen) {
+    this.screen = screen
+    this.closeModal()
+    const s = this.s
+    let html = ''
+    if (screen === 'dock') {
+      html = `
+        ${this.topbar()}
+        <div class="title-logo">${t('title')}</div>
+        <div class="dock">
+          ${(s.bestSection[1] ?? 0) > 0 ? `<div class="best">${t('best', { s: t('progress', { n: s.bestSection[1] }) })}</div>` : ''}
+          <button class="primary big" data-a="go" id="btn-go">${icon('play')} ${t('go')}</button>
+          <div class="row">
+            <button data-a="build" id="btn-build">${icon('hammer')}${t('build')}</button>
+            <button data-a="shop" id="btn-shop">${icon('cart')}${t('shop')}</button>
+            <button data-a="animals">${icon('paw')}${t('animals')}</button>
+          </div>
+          ${platform.rewardedSupported ? `<div class="row"><button class="ad" data-a="crate" id="btn-crate">${icon('crate')}<span>${t('ad_crate')}</span></button></div>` : ''}
+        </div>`
+    } else if (screen === 'build') {
+      html = this.buildHtml()
+    } else if (screen === 'board') {
+      html = this.boardHtml()
+    } else if (screen === 'ride') {
+      html = this.rideHtml()
+    } else if (screen === 'test') {
+      html = `<div class="testhud"><div class="chip" id="test-t">5</div><div id="test-float"></div><button class="red" data-a="endtest">${icon('close')}</button></div>`
+    } else if (screen === 'result') {
+      html = this.resultHtml()
+    } else if (screen === 'harbor') {
+      this.harborFind = null
+      this.harborBonus = null
+      html = this.harborHtml()
+    }
+    this.layer.innerHTML = html
+    if (screen === 'build') this.updateBuild()
+    if (screen === 'ride') this.updateRideHud()
+    if (screen === 'dock') this.updateCrate()
+    this.updateHand()
+  }
+
+  private topbar(extra = '') {
+    return `<div class="topbar"><div class="chip" id="gold">${icon('coin')}<span>${fmt(this.s.gold)}</span></div>${extra}<div class="spacer"></div>
+      <button class="round" data-a="settings" aria-label="${t('settings')}">${icon('gear')}</button></div>`
+  }
+
+  refreshGold() {
+    const g = document.querySelector('#gold span')
+    if (g) g.textContent = fmt(this.s.gold)
+  }
+
+  private updateCrate() {
+    const b = document.getElementById('btn-crate') as HTMLButtonElement | null
+    if (!b) return
+    const left = this.s.crateReadyAt - Date.now()
+    b.disabled = left > 0
+    const sp = b.querySelector('span')!
+    if (left > 0) {
+      const m = Math.floor(left / 60000), sec = Math.floor((left % 60000) / 1000)
+      sp.textContent = t('ad_wait', { t: `${m}:${String(sec).padStart(2, '0')}` })
+    } else sp.textContent = t('ad_crate')
+  }
+
+  // ---------------------------------------------------------------- build
+  private buildHtml() {
+    const ed = this.game.editor!
+    const items = BLOCK_ORDER.filter((id) => canUse(this.s, id)).map((id) => `
+      <button data-a="sel" data-v="${id}" class="${ed.selected === id ? 'sel' : ''}" id="bb-${id}" title="${t('b_' + id)}">
+        <span class="cnt" id="cnt-${id}">0</span>${blockIcon(BLOCKS[id].color, id)}<span>${t('b_' + id)}</span></button>`).join('')
+    return `
+      ${this.topbar(`<div class="chip small" id="budget"></div>`)}
+      <div class="buildinfo"><div class="float" id="float"></div></div>
+      <div class="tools">
+        <button class="round ${ed.tool === 'erase' ? 'on' : ''}" data-a="tool" data-v="erase" id="t-erase" aria-label="${t('erase')}">${icon('eraser')}</button>
+        <button class="round" data-a="rotate" aria-label="${t('rotate')}">${icon('rotate')}</button>
+        <button class="round ${ed.mirror ? 'on' : ''}" data-a="mirror" id="t-mirror" aria-label="${t('mirror')}">${icon('mirror')}</button>
+        <button class="round" data-a="undo" aria-label="${t('undo')}">${icon('undo')}</button>
+        <button class="round ${ed.tool === 'paint' ? 'on' : ''}" data-a="colors" id="t-paint" aria-label="${t('paint')}">${icon('palette')}</button>
+        <button class="round" data-a="templates" aria-label="${t('templates')}">${icon('folder')}</button>
+      </div>
+      <div class="buildgo">
+        <button class="blue" data-a="test">${icon('wave')} ${t('test')}</button>
+        <button data-a="build-done" id="btn-build-done">${icon('check')} ${t('back')}</button>
+        <button class="primary" data-a="build-go">${icon('play')} ${t('go')}</button>
+      </div>
+      <div class="blockbar scroll">${items}</div>
+      ${this.s.tutorial === 3 ? `<div class="tut-text build-tut" id="tut-place">${t('tut_place', { n: Math.max(0, 3 - this.tutPlaced) })}</div>` : ''}`
+  }
+
+  updateBuild(err?: PlaceError) {
+    if (this.screen !== 'build') return
+    const ed = this.game.editor
+    if (!ed) return
+    const st = stats(ed.bp)
+    const used = countByType(ed.bp)
+    const budget = document.getElementById('budget')
+    if (budget) budget.textContent = t('build_budget', { n: st.blocks, max: blockBudget(this.s) })
+    for (const id of BLOCK_ORDER) {
+      const c = document.getElementById('cnt-' + id)
+      if (!c) continue
+      const left = owned(this.s, id) - (used[id] ?? 0)
+      c.textContent = String(left)
+      document.getElementById('bb-' + id)!.classList.toggle('empty', left <= 0)
+    }
+    this.renderFloat(document.getElementById('float'), st, this.game.passengerList().length)
+    if (err) this.toast(err === 'part_limit' ? t('part_limit', { n: BLOCKS[ed.selected].maxPerBoat }) : t(err))
+    this.refreshGold()
+  }
+
+  private renderFloat(el: HTMLElement | null, st: BoatStats, passengers: number) {
+    if (!el) return
+    const weight = st.weight + passengers * 2
+    const ratio = weight > 0 ? st.buoyancy / weight : 0
+    const ok = ratio > 1.02 || st.blocks === 0
+    const pct = Math.round(ratio * 100)
+    el.className = 'float' + (ok ? '' : ' bad')
+    el.innerHTML = `<span class="st">${ok ? icon('check') : icon('close')}</span><span>${t('float')}</span>
+      <span class="meter"><i style="width:${Math.min(100, ratio * 50)}%"></i></span><span>${pct}%</span>${ok ? '' : `<span>${t('sinks')}</span>`}`
+  }
+
+  onBlockPlaced() {
+    if (this.s.tutorial === 3) {
+      this.tutPlaced++
+      const el = document.getElementById('tut-place')
+      if (el) el.textContent = t('tut_place', { n: Math.max(0, 3 - this.tutPlaced) })
+      if (this.tutPlaced >= 3) {
+        this.setTutorial(4)
+        el?.remove()
+        this.toast(t('tut_go'))
+      }
+    }
+  }
+
+  updateTest(left: number, st: BoatStats, top: number) {
+    const el = document.getElementById('test-t')
+    if (el) el.textContent = `${Math.max(0, Math.ceil(left))}`
+    const f = document.getElementById('test-float')
+    if (f) {
+      this.renderFloat(f, st, 0)
+      if (top < 0) f.className = 'float bad'
+    }
+  }
+
+  // ---------------------------------------------------------------- boarding
+  private boardHtml() {
+    const cap = this.game.capacity()
+    const rows = this.s.animals.map((a) => `
+      <div class="stepper">
+        <div class="animal-badge" style="background:${animalColor[a]}">${icon('paw')}</div>
+        <div class="name">${t('a_' + a)}<div class="hint" style="text-align:left;margin:0">${t('arrival', { n: ANIMALS[a].arrivalBonus })}</div></div>
+        <button data-a="pminus" data-v="${a}" aria-label="-">${icon('minus')}</button>
+        <div class="n" id="pc-${a}">${this.game.passengers[a] ?? 0}</div>
+        <button data-a="pplus" data-v="${a}" aria-label="+">${icon('plus')}</button>
+      </div>`).join('')
+    return `<div class="backdrop"><div class="modal">
+      <header><h2>${t('board_title')}</h2><button class="round" data-a="board-back">${icon('close')}</button></header>
+      <div class="body">
+        <p class="hint">${t('board_hint')}</p>
+        <div class="cap"><div class="chip small">${icon('seat')} ${t('seats')}: ${cap.seats}</div><div class="chip small">${icon('anchor')} ${t('deck')}: ${cap.deck}</div>
+        <div class="chip small" id="board-n">${t('passengers')}: ${this.game.passengerList().length}/${cap.total}</div></div>
+        ${rows}
+        <div id="board-float" style="display:flex;justify-content:center"></div>
+      </div>
+      <footer><button class="primary big" data-a="start-ride" id="btn-start">${icon('play')} ${t('start_ride')}</button></footer>
+    </div></div>`
+  }
+
+  private updateBoard() {
+    const cap = this.game.capacity()
+    for (const a of this.s.animals) {
+      const el = document.getElementById('pc-' + a)
+      if (el) el.textContent = String(this.game.passengers[a] ?? 0)
+    }
+    const n = document.getElementById('board-n')
+    if (n) n.textContent = `${t('passengers')}: ${this.game.passengerList().length}/${cap.total}`
+    this.renderFloat(document.getElementById('board-float'), stats(this.s.boat), this.game.passengerList().length)
+  }
+
+  // ---------------------------------------------------------------- ride
+  private rideHtml() {
+    const segs = Array.from({ length: 10 }, (_, i) => `<div class="seg"><i id="seg-${i}"></i></div>`).join('')
+    const ride = this.game.ride
+    const rockets = ride ? ride.boat.rocketCharges : 0
+    return `
+      <div class="ridehud-left">
+        <div class="chip">${icon('coin')}<span id="ride-gold">0</span></div>
+        <div class="chip small">${icon('heart')}<span id="ride-hp">100%</span></div>
+        <div class="animals-row" id="ride-animals"></div>
+      </div>
+      <div class="ridehud-right"><button class="round" data-a="pause" aria-label="${t('pause')}">${icon('pause')}</button></div>
+      <div class="progress"><div class="segs">${segs}</div><div class="lbl" id="ride-sec"></div></div>
+      ${rockets > 0 ? `<div class="boost"><button class="yellow" data-a="boost" id="btn-boost">${icon('rocket')}${t('boost')}</button><div class="charges" id="charges"></div></div>` : ''}
+      ${this.s.tutorial <= 1 ? `<div class="steer-arrows" id="arrows"><div id="arr-l">${icon('left')}</div><div id="arr-r">${icon('right')}</div></div><div class="tut-text" id="tut-steer">${t('tut_steer')}</div>` : ''}`
+  }
+
+  updateRideHud() {
+    const ride = this.game.ride
+    if (!ride || this.screen !== 'ride') return
+    const r = this.game.river
+    const s = ride.boat.s
+    for (let i = 0; i < 10; i++) {
+      const el = document.getElementById('seg-' + i)
+      if (!el) continue
+      const a = r.sectionStarts[i], b = i < 9 ? r.sectionStarts[i + 1] : r.harborStart
+      el.style.width = `${Math.max(0, Math.min(1, (s - a) / (b - a))) * 100}%`
+    }
+    const sec = document.getElementById('ride-sec')
+    if (sec) sec.textContent = t('progress', { n: Math.max(1, ride.section) })
+    const g = document.getElementById('ride-gold')
+    if (g) g.textContent = fmt(ride.goldSections + ride.goldAnimals + ride.goldCoins)
+    const hp = document.getElementById('ride-hp')
+    if (hp) hp.textContent = this.game.hpPercent() + '%'
+    const an = document.getElementById('ride-animals')
+    if (an) {
+      const html = ride.boat.riders.map((rd) => `<div class="a ${rd.aboard ? '' : 'lost'}" style="background:${animalColor[rd.animal]}">${icon('paw')}</div>`).join('')
+      if (an.dataset.h !== html) { an.innerHTML = html; an.dataset.h = html }
+      an.style.display = ride.boat.riders.length ? '' : 'none'
+    }
+    const ch = document.getElementById('charges')
+    if (ch) {
+      const html = Array.from({ length: Math.max(ride.boat.rocketCharges, 0) }, () => '<i></i>').join('')
+      if (ch.dataset.h !== html) { ch.innerHTML = html; ch.dataset.h = html }
+      const bb = document.getElementById('btn-boost') as HTMLButtonElement
+      if (bb) bb.disabled = ride.boat.rocketCharges <= 0
+    }
+    const st = this.game.steering
+    document.getElementById('arr-l')?.classList.toggle('on', st < 0)
+    document.getElementById('arr-r')?.classList.toggle('on', st > 0)
+    if (st !== 0 && this.s.tutorial <= 1) {
+      this.steeredTime += 1 / 60
+      if (this.steeredTime > 1.5) {
+        document.getElementById('arrows')?.remove()
+        document.getElementById('tut-steer')?.remove()
+      }
+    }
+  }
+
+  tutorialSteered() { /* arrows react via updateRideHud */ }
+
+  flashAnimals() {
+    const el = document.getElementById('ride-animals')
+    if (!el) return
+    el.classList.remove('flash')
+    void el.offsetWidth
+    el.classList.add('flash')
+  }
+
+  sectionReachedText(n: number) { return `${t('section', { n })} · ${t('new_record')}` }
+
+  // ---------------------------------------------------------------- result
+  private resultHtml() {
+    const r = this.game.result!
+    const titleKey = { finish: 'result_finish', sunk: 'result_sunk', destroyed: 'result_destroyed', stuck: 'result_stuck', quit: 'result_quit' }[r.reason]
+    const mult = r.doubled ? 2 : 1
+    return `<div class="backdrop"><div class="modal">
+      <header><h2>${t(titleKey)}</h2></header>
+      <div class="body">
+        <div class="center"><div class="chip">${icon('flag')} ${t('reached')}: ${t('section', { n: r.section })}</div> ${r.newBest ? `<div class="chip small" style="background:#ffd34d">${icon('star')} ${t('new_record')}</div>` : ''}</div>
+        <div class="lines">
+          <div><span>${t('sections_gold')}</span><span>${fmt(r.sectionGold)}</span></div>
+          <div><span>${t('animals_gold')}</span><span>${fmt(r.animalGold)}</span></div>
+          <div><span>${t('coins')}</span><span>${fmt(r.coinGold)}</span></div>
+          ${r.reason === 'finish' ? `<div><span>${t('arrival_gold')}</span><span>${fmt(r.arrivalGold)}</span></div>` : ''}
+          <div><span>${t('rescued')}</span><span>${r.rescued}/${r.passengers}</span></div>
+          <div class="total"><span>${t('total')}</span><span>${icon('coin')} ${fmt(r.total * mult)}${r.doubled ? ' (×2)' : ''}</span></div>
+        </div>
+      </div>
+      <footer>
+        ${platform.rewardedSupported && !r.doubled && r.total > 0 ? `<button class="ad" data-a="ad-x2">${icon('ad')} ${t('ad_gold_x2')}</button>` : ''}
+        ${platform.rewardedSupported && r.canRepair ? `<button class="ad" data-a="ad-repair">${icon('ad')} ${t('ad_repair')}</button>` : ''}
+        <button class="primary" data-a="result-continue" id="btn-result">${t('continue')}</button>
+      </footer>
+    </div></div>`
+  }
+
+  // ---------------------------------------------------------------- harbor
+  private harborHtml() {
+    const f = this.harborFind
+    const worlds = [1, 2, 3, 4, 5].map((w) => `<div class="w ${this.s.harborReached.includes(w) ? 'done' : 'next'}"><div class="num">${w}</div>${t('world_' + w)}${w > 1 ? `<div>${t('coming_soon')}</div>` : `<div>${icon('check')}</div>`}</div>`).join('')
+    return `<div class="backdrop" style="background:transparent;align-items:flex-end"><div class="modal">
+      <header><h2>${t('harbor_title')}</h2></header>
+      <div class="body">
+        ${f ? `<div class="center"><b>${t('chest_found')}</b></div>${this.findHtml(f)}${this.harborBonus ? this.findHtml(this.harborBonus) : ''}` : ''}
+        <h4>${icon('map')} ${t('world_map')}</h4>
+        <div class="worldmap">${worlds}</div>
+      </div>
+      <footer>
+        ${!f ? `<button class="yellow big" data-a="open-chest">${icon('chest')} ${t('harbor_chest')}</button>` : ''}
+        ${f && !this.harborBonus && platform.rewardedSupported ? `<button class="ad" data-a="ad-chest">${icon('ad')} ${t('ad_chest')}</button>` : ''}
+        ${f ? `<button class="primary" data-a="harbor-continue">${t('continue')}</button>` : ''}
+      </footer>
+    </div></div>`
+  }
+
+  private findHtml(f: Find) {
+    const items: string[] = []
+    if (f.gold) items.push(`<div class="it">${icon('coin')} ${fmt(f.gold)}</div>`)
+    for (const [id, n] of Object.entries(f.blocks)) items.push(`<div class="it">${blockIcon(BLOCKS[id as BlockId].color, id)} ${n}× ${t('b_' + id)}</div>`)
+    for (const p of f.parts) items.push(`<div class="it">${blockIcon(BLOCKS[p].color, p)} ${t('unlocked', { x: t('b_' + p) })}</div>`)
+    if (f.animal) items.push(`<div class="it"><span class="animal-badge" style="background:${animalColor[f.animal]};width:30px;height:30px">${icon('paw')}</span> ${t('unlocked', { x: t('a_' + f.animal) })}</div>`)
+    return `<div class="find">${items.join('')}</div>`
+  }
+
+  // ================================================================ modals
+  openModal(kind: ModalKind) {
+    this.modal = kind
+    let html = ''
+    if (kind === 'shop') html = this.shopHtml()
+    else if (kind === 'settings') html = this.settingsHtml()
+    else if (kind === 'animals') html = this.animalsHtml()
+    else if (kind === 'pause') html = this.pauseHtml()
+    else if (kind === 'templates') html = this.templatesHtml()
+    else if (kind === 'colors') html = this.colorsHtml()
+    this.modalLayer.innerHTML = html
+    this.updateHand()
+  }
+
+  closeModal() {
+    this.modal = null
+    this.modalLayer.innerHTML = ''
+    this.updateHand()
+  }
+
+  private shopHtml() {
+    const s = this.s
+    const tab = this.shopTab
+    let cards = ''
+    if (tab === 'blocks' || tab === 'parts') {
+      const kind = tab === 'blocks' ? 'material' : 'part'
+      cards = BLOCK_ORDER.filter((id) => BLOCKS[id].kind === kind).map((id) => {
+        const d = BLOCKS[id]
+        const avail = isAvailable(s, id)
+        const unlocked = d.kind === 'material' || s.unlockedParts.includes(id)
+        const lockmsg = !avail ? (d.unlock.kind === 'harbor' ? t('locked_harbor', { w: d.unlock.world }) : d.unlock.kind === 'section' ? t('locked_section', { s: d.unlock.section, w: d.unlock.world }) : '') : ''
+        let btns = ''
+        if (avail && !unlocked) btns = `<button class="yellow" data-a="unlock" data-v="${id}" ${s.gold < d.unlockPrice ? 'disabled' : ''}>${icon('lock')} ${t('unlock')} ${icon('coin')}${fmt(d.unlockPrice)}</button>`
+        else if (avail) {
+          btns = `<button class="primary" data-a="buy" data-v="${id}" ${s.gold < d.price ? 'disabled' : ''}>${t('buy')} ${icon('coin')}${d.price}</button>`
+          if (d.kind === 'material') btns += `<button class="primary" data-a="buy5" data-v="${id}" id="buy5-${id}" ${s.gold < d.price * 5 ? 'disabled' : ''}>${t('buy5')} ${icon('coin')}${d.price * 5}</button>`
+        }
+        return `<div class="card ${avail ? '' : 'locked'}">${blockIcon(d.color, id)}<h3>${t('b_' + id)}</h3><p>${t('d_' + id)}</p>
+          <div class="stats">HP ${d.hp} · G ${d.weight}${d.kind === 'material' ? ` · A ${d.buoyancy}` : ` · max ${d.maxPerBoat}`}</div>
+          ${avail && unlocked ? `<div class="stats"><b>${t('owned', { n: owned(s, id) })}</b></div>` : ''}
+          ${lockmsg ? `<div class="lockmsg">${icon('lock')} ${lockmsg}</div>` : ''}${btns}</div>`
+      }).join('')
+    } else {
+      cards = UPGRADES.map((u) => {
+        const lvl = s.upgrades[u.id]
+        const cost = upgradeCost(s, u)
+        const val = u.id === 'shipyard' ? SHIPYARD_SIZES[lvl].join('×') : u.id === 'budget' ? budgetForLevel(lvl) : u.id === 'hull' ? Math.round((hullMultiplier(lvl) - 1) * 100) : magnetRange(lvl)
+        return `<div class="card">${icon(u.id === 'shipyard' ? 'hammer' : u.id === 'budget' ? 'folder' : u.id === 'hull' ? 'heart' : 'star')}
+          <h3>${t('u_' + u.id)}</h3><p>${t('ud_' + u.id, { v: val })}</p><div class="stats">${t('level', { n: `${lvl}/${u.levels}` })}</div>
+          ${cost === null ? `<button disabled>${t('max')}</button>` : `<button class="primary" data-a="upgrade" data-v="${u.id}" ${s.gold < cost ? 'disabled' : ''}>${t('buy')} ${icon('coin')}${fmt(cost)}</button>`}</div>`
+      }).join('')
+    }
+    return `<div class="backdrop"><div class="modal" style="width:min(720px,100%)">
+      <header><h2>${t('shop')}</h2><div class="chip" id="gold">${icon('coin')}<span>${fmt(s.gold)}</span></div><button class="round" data-a="close" id="btn-close">${icon('close')}</button></header>
+      <div class="tabs">
+        <button class="${tab === 'blocks' ? 'on' : ''}" data-a="tab" data-v="blocks">${t('tab_blocks')}</button>
+        <button class="${tab === 'parts' ? 'on' : ''}" data-a="tab" data-v="parts">${t('tab_parts')}</button>
+        <button class="${tab === 'upgrades' ? 'on' : ''}" data-a="tab" data-v="upgrades">${t('tab_upgrades')}</button>
+      </div>
+      <div class="body"><div class="grid">${cards}</div></div>
+    </div></div>`
+  }
+
+  private settingsHtml() {
+    const st = this.s.settings
+    const tog = (k: 'music' | 'sfx' | 'vibration') => `<div class="setrow"><span class="nm">${t(k)}</span><div class="seg-ctl">
+      <button class="${st[k] ? 'on' : ''}" data-a="set" data-v="${k}:1">${t('on')}</button><button class="${!st[k] ? 'on' : ''}" data-a="set" data-v="${k}:0">${t('off')}</button></div></div>`
+    const gfx = (['low', 'medium', 'high', 'auto'] as const).map((g) => `<button class="${st.graphics === g ? 'on' : ''}" data-a="gfx" data-v="${g}">${t('g_' + g)}</button>`).join('')
+    const langs = LANGUAGES.map((l) => `<option value="${l.code}" ${l.code === lang ? 'selected' : ''}>${l.name}</option>`).join('')
+    return `<div class="backdrop"><div class="modal">
+      <header><h2>${icon('gear')} ${t('settings')}</h2><button class="round" data-a="close">${icon('close')}</button></header>
+      <div class="body">
+        ${tog('music')}${tog('sfx')}${tog('vibration')}
+        <div class="setrow"><span class="nm">${icon('gear')} ${t('language')}</span><select data-c="lang">${langs}</select></div>
+        <div class="setrow"><span class="nm">${t('graphics')}</span><div class="seg-ctl">${gfx}</div></div>
+      </div></div></div>`
+  }
+
+  private animalsHtml() {
+    const phase2 = ['frog', 'turtle', 'chicks', 'hamster']
+    const cards = ANIMAL_ORDER.map((a) => {
+      const has = this.s.animals.includes(a)
+      return `<div class="card ${has ? '' : 'locked'}">
+        ${has ? `<div class="animal-badge" style="background:${animalColor[a]};width:54px;height:54px">${icon('paw')}</div>` : `<div class="sil">?</div>`}
+        <h3>${has ? t('a_' + a) : '???'}</h3><p>${has ? t('ad_' + a) : t('locked_harbor', { w: 1 })}</p>
+        <div class="stats">${t('arrival', { n: ANIMALS[a].arrivalBonus })}</div></div>`
+    }).join('') + phase2.map(() => `<div class="card locked"><div class="sil">?</div><h3>???</h3><p>${t('coming_soon')}</p></div>`).join('')
+    return `<div class="backdrop"><div class="modal">
+      <header><h2>${icon('paw')} ${t('animals')}</h2><div class="chip small">${icon('heart')} ${t('rescued')}: ${fmt(this.s.rescued)}</div><button class="round" data-a="close">${icon('close')}</button></header>
+      <div class="body"><div class="album">${cards}</div></div></div></div>`
+  }
+
+  private pauseHtml() {
+    return `<div class="backdrop"><div class="modal" style="width:min(360px,100%)">
+      <header><h2>${icon('pause')} ${t('pause')}</h2></header>
+      <footer style="flex-direction:column">
+        <button class="primary big" data-a="resume">${icon('play')} ${t('resume')}</button>
+        <button data-a="settings">${icon('gear')} ${t('settings')}</button>
+        <button class="red" data-a="quit-ride">${t('quit_ride')}</button>
+      </footer></div></div>`
+  }
+
+  private templatesHtml() {
+    const rules = this.game.editorRules()
+    const tpl = TEMPLATES.map((tp) => {
+      const fits = Editor.fits(tp.make(), rules)
+      return `<div class="slotrow"><span class="nm">${t('t_' + tp.id)}</span>${fits ? '' : `<span class="lockmsg" style="color:var(--red);font-size:12px">${t('missing_blocks')}</span>`}
+        <button class="primary" data-a="tpl" data-v="${tp.id}" ${fits ? '' : 'disabled'}>${t('load_slot')}</button></div>`
+    }).join('')
+    const slots = this.s.slots.map((sl, i) => {
+      const fits = sl ? Editor.fits(sl, rules) : false
+      return `<div class="slotrow"><span class="nm">${i + 1}. ${sl ? `${sl.blocks.length} ${t('tab_blocks')}` : t('empty_slot')}</span>
+        <button class="blue" data-a="slot-save" data-v="${i}">${icon('save')}</button>
+        <button class="primary" data-a="slot-load" data-v="${i}" ${sl && fits ? '' : 'disabled'}>${t('load_slot')}</button></div>`
+    }).join('')
+    return `<div class="backdrop"><div class="modal">
+      <header><h2>${icon('folder')} ${t('templates')}</h2><button class="round" data-a="close">${icon('close')}</button></header>
+      <div class="body">${tpl}<h4>${t('slots')}</h4>${slots}
+        <div class="slotrow"><span class="nm">${icon('trash')}</span><button class="red" data-a="clear-boat">${t('erase')}</button></div>
+      </div></div></div>`
+  }
+
+  private colorsHtml() {
+    const ed = this.game.editor!
+    const sw = COLORS.map((c, i) => `<button class="${ed.color === i ? 'sel' : ''}" data-a="color" data-v="${i}" style="background:${c < 0 ? 'conic-gradient(#c98a4b 0 25%, #9aa3ad 0 50%, #f4f1e6 0 75%, #3d4450 0)' : hex(c)}" aria-label="color ${i}"></button>`).join('')
+    return `<div class="backdrop"><div class="modal" style="width:min(420px,100%)">
+      <header><h2>${icon('palette')} ${t('paint')}</h2><button class="round" data-a="close">${icon('close')}</button></header>
+      <div class="body"><div class="palette">${sw}</div></div>
+      <footer><button class="${ed.tool === 'paint' ? 'on' : ''}" data-a="paintmode">${icon('palette')} ${t('paint')}</button></footer></div></div>`
+  }
+
+  // ================================================================ actions
+  private async action(a: string, v?: string) {
+    const g = this.game
+    const s = this.s
+    switch (a) {
+      case 'go':
+        if (s.tutorial === 0) this.setTutorial(1)
+        g.openBoarding()
+        break
+      case 'build': g.enterBuild(); break
+      case 'shop':
+        this.openModal('shop')
+        break
+      case 'animals': this.openModal('animals'); break
+      case 'settings': this.openModal('settings'); break
+      case 'close':
+        if (this.modal === 'settings' && this.screen === 'ride') this.openModal('pause')
+        else this.closeModal()
+        if (this.screen === 'dock') this.show('dock')
+        if (this.screen === 'build') this.updateBuild()
+        break
+      case 'tab': this.shopTab = v as typeof this.shopTab; this.openModal('shop'); break
+      case 'buy':
+      case 'buy5': {
+        const id = v as BlockId
+        if (buyBlock(s, id, a === 'buy5' ? 5 : 1)) {
+          persist(s)
+          if (s.tutorial === 2 && id === 'wood') this.setTutorial(3)
+        } else this.toast(t('not_enough'))
+        this.openModal('shop')
+        this.refreshGold()
+        break
+      }
+      case 'unlock':
+        if (unlockPart(s, v as BlockId)) { persist(s); this.toast(t('unlocked', { x: t('b_' + v) })) }
+        this.openModal('shop')
+        break
+      case 'upgrade':
+        if (buyUpgrade(s, v as 'shipyard')) {
+          persist(s)
+          g.rebuildDockBoat()
+          if (g.editor) g.editor.setRules(g.editorRules())
+        }
+        this.openModal('shop')
+        break
+      case 'crate': {
+        const ok = await platform.rewarded('captain_crate')
+        platform.track('rewarded', { placement: 'captain_crate', result: ok ? 'granted' : 'failed' })
+        if (ok) {
+          const f: Find = { gold: 0, blocks: blockPack(s, 5), parts: [] }
+          applyFind(s, f)
+          s.crateReadyAt = Date.now() + CAPTAIN_CRATE_COOLDOWN_MS
+          persist(s)
+          this.toast(Object.entries(f.blocks).map(([id, n]) => `${n}× ${t('b_' + id)}`).join(', '))
+        } else this.toast(t('ad_failed'))
+        this.updateCrate()
+        break
+      }
+      // ---------------- build
+      case 'sel':
+        if (g.editor) {
+          g.editor.selected = v as BlockId
+          g.editor.tool = 'place'
+          this.show('build')
+          if (owned(s, v as BlockId) - (countByType(g.editor.bp)[v as BlockId] ?? 0) <= 0) this.toast(t('none_left'))
+        }
+        break
+      case 'tool':
+        if (g.editor) { g.editor.tool = g.editor.tool === v ? 'place' : (v as 'erase'); this.show('build') }
+        break
+      case 'rotate': if (g.editor) { g.editor.rotation = (g.editor.rotation + 1) % 4; this.toast(`${t('rotate')} ${g.editor.rotation * 90}°`) } break
+      case 'mirror': if (g.editor) { g.editor.mirror = !g.editor.mirror; this.show('build') } break
+      case 'undo': g.editor?.undo(); break
+      case 'colors': this.openModal('colors'); break
+      case 'color': if (g.editor) { g.editor.color = Number(v); this.openModal('colors') } break
+      case 'paintmode': if (g.editor) { g.editor.tool = g.editor.tool === 'paint' ? 'place' : 'paint'; this.closeModal(); this.show('build') } break
+      case 'templates': this.openModal('templates'); break
+      case 'tpl': { const tp = TEMPLATES.find((x) => x.id === v)!; g.editor?.load(tp.make()); this.closeModal(); break }
+      case 'slot-save': if (g.editor) { s.slots[Number(v)] = cloneBp(g.editor.bp); persist(s); this.openModal('templates') } break
+      case 'slot-load': { const sl = s.slots[Number(v)]; if (sl && g.editor) { g.editor.load(sl); this.closeModal() } break }
+      case 'clear-boat': g.editor?.clear(); this.closeModal(); break
+      case 'test': g.startTest(); break
+      case 'endtest': g.endTest(); break
+      case 'build-done': g.commitBuild(); g.enterDock(); break
+      case 'build-go': g.commitBuild(); g.rebuildDockBoat(); g.openBoarding(); break
+      // ---------------- boarding
+      case 'pplus': {
+        const cap = g.capacity().total
+        if (g.passengerList().length < cap) g.passengers[v as AnimalId] = (g.passengers[v as AnimalId] ?? 0) + 1
+        this.updateBoard()
+        break
+      }
+      case 'pminus': g.passengers[v as AnimalId] = Math.max(0, (g.passengers[v as AnimalId] ?? 0) - 1); this.updateBoard(); break
+      case 'board-back': g.enterDock(); break
+      case 'start-ride': g.startRide(); break
+      // ---------------- ride
+      case 'boost': g.boostQueued = true; break
+      case 'pause': this.setPaused(true); break
+      case 'resume': this.setPaused(false); break
+      case 'quit-ride': this.setPaused(false); g.endRide('quit'); break
+      // ---------------- result
+      case 'ad-x2': {
+        if (this.resultBusy || !g.result) break
+        this.resultBusy = true
+        const ok = await platform.rewarded('gold_x2')
+        platform.track('rewarded', { placement: 'gold_x2', result: ok ? 'granted' : 'failed' })
+        this.resultBusy = false
+        if (ok && g.result) { g.result.doubled = true; this.show('result') } else this.toast(t('ad_failed'))
+        break
+      }
+      case 'ad-repair': {
+        if (this.resultBusy) break
+        this.resultBusy = true
+        const ok = await platform.rewarded('repair_continue')
+        platform.track('rewarded', { placement: 'repair_continue', result: ok ? 'granted' : 'failed' })
+        this.resultBusy = false
+        if (ok) g.repairAndContinue()
+        else this.toast(t('ad_failed'))
+        break
+      }
+      case 'result-continue': {
+        const finished = g.result?.reason === 'finish'
+        g.finalizeResult()
+        if (s.tutorial === 1) this.setTutorial(2)
+        if (finished) g.goToHarbor()
+        else {
+          platform.interstitial('after_result')
+          g.enterDock()
+        }
+        break
+      }
+      // ---------------- harbor
+      case 'open-chest':
+        this.harborFind = g.openChest()
+        this.layer.innerHTML = this.harborHtml()
+        break
+      case 'ad-chest': {
+        const ok = await platform.rewarded('chest_bonus')
+        platform.track('rewarded', { placement: 'chest_bonus', result: ok ? 'granted' : 'failed' })
+        if (ok) { this.harborBonus = g.bonusFind(); this.layer.innerHTML = this.harborHtml() } else this.toast(t('ad_failed'))
+        break
+      }
+      case 'harbor-continue': g.leaveHarbor(); break
+      // ---------------- settings
+      case 'set': {
+        const [k, val] = v!.split(':') as ['music' | 'sfx' | 'vibration', string]
+        s.settings[k] = val === '1'
+        audio.musicOn = s.settings.music
+        audio.sfxOn = s.settings.sfx
+        audio.applyMute()
+        persist(s)
+        this.openModal('settings')
+        break
+      }
+      case 'gfx':
+        s.settings.graphics = v as 'auto'
+        g.stage.setMode(s.settings.graphics)
+        persist(s)
+        this.openModal('settings')
+        break
+      case 'lang':
+        s.settings.language = v!
+        setLanguage(v!)
+        persist(s)
+        this.show(this.screen)
+        this.openModal('settings')
+        break
+    }
+  }
+
+  setPaused(p: boolean) {
+    this.game.userPaused = p
+    audio.setPaused(p)
+    if (p) { this.openModal('pause'); platform.message('level_paused', 1) }
+    else { this.closeModal(); platform.message('level_resumed', 1) }
+  }
+
+  onKey(e: KeyboardEvent) {
+    const k = e.key.toLowerCase()
+    const g = this.game
+    if (k === 'escape') {
+      // Esc is reserved by Playgama; on YouTube dialogs must close with it
+      if (platform.isYouTube && this.modal) {
+        if (this.modal === 'pause') this.setPaused(false)
+        else this.closeModal()
+      }
+      return
+    }
+    if (this.modal) return
+    if (this.screen === 'ride') {
+      if (k === ' ') { g.boostQueued = true; e.preventDefault() }
+      if (k === 'p') this.setPaused(true)
+    } else if (this.screen === 'build' && g.editor) {
+      if (k === 'x') this.action('tool', 'erase')
+      else if (k === 'r') this.action('rotate')
+      else if (k === 'm') this.action('mirror')
+      else if (k === 'q') g.rotateCam(0.15)
+      else if (k === 'e') g.rotateCam(-0.15)
+      else if (k === '+' || k === '=') g.zoom(0.9)
+      else if (k === '-') g.zoom(1.1)
+      else if (k === 'z' && (e.ctrlKey || e.metaKey)) { g.editor.undo(); e.preventDefault() }
+      else if (k === ' ') { e.preventDefault(); this.action('build-go') }
+    } else if (this.screen === 'dock' && k === ' ') {
+      e.preventDefault()
+      this.action('go')
+    } else if (this.screen === 'board' && (k === ' ' || k === 'enter')) {
+      e.preventDefault()
+      this.action('start-ride')
+    }
+  }
+
+  // ================================================================ tutorial
+  setTutorial(step: number) {
+    if (this.s.tutorial >= step) return
+    this.s.tutorial = step
+    platform.track('tutorial_step', { step })
+    persist(this.s)
+    this.updateHand()
+  }
+
+  /** Pointing hand for tutorial steps 0 and 2. */
+  private updateHand() {
+    let target: Element | null = null
+    const tut = this.s.tutorial
+    if (tut === 0 && this.screen === 'dock' && !this.modal) target = document.getElementById('btn-go')
+    else if (tut === 0 && this.screen === 'board') target = document.getElementById('btn-start')
+    else if (tut === 2 && this.screen === 'dock' && !this.modal) target = document.getElementById('btn-shop')
+    else if (tut === 2 && this.modal === 'shop') target = document.getElementById('buy5-wood')
+    else if (tut === 3 && this.screen === 'dock' && !this.modal) target = document.getElementById('btn-build')
+    else if (tut === 3 && this.modal === 'shop') target = document.getElementById('btn-close')
+    if (!target) { this.hand.style.display = 'none'; return }
+    const r = target.getBoundingClientRect()
+    if (!r.width) { this.hand.style.display = 'none'; return }
+    this.hand.style.display = 'block'
+    this.hand.style.left = `${r.left + r.width * 0.55}px`
+    this.hand.style.top = `${r.top + r.height * 0.45}px`
+  }
+
+  // ================================================================ toasts
+  toast(msg: string, cls = '') {
+    const el = document.createElement('div')
+    el.className = 'toast ' + cls
+    el.textContent = msg
+    this.toasts.append(el)
+    setTimeout(() => el.remove(), 2300)
+    while (this.toasts.children.length > 3) this.toasts.firstElementChild!.remove()
+  }
+
+  toastGold(n: number) {
+    const el = document.createElement('div')
+    el.className = 'toast gold'
+    el.innerHTML = `${icon('coin')} +${fmt(n)}`
+    this.toasts.append(el)
+    setTimeout(() => el.remove(), 2300)
+  }
+}
+
+export { plateDims }
