@@ -2,7 +2,7 @@ import { icon, blockIcon } from './icons'
 import { t, fmt, LANGUAGES, setLanguage, lang } from '../i18n'
 import type { Game } from '../core/game'
 import {
-  ANIMALS, ANIMAL_ORDER, BLOCKS, BLOCK_ORDER, BLOCK_DISPLAY, CAPTAIN_CRATE_COOLDOWN_MS, COLORS, SHIPYARD_SIZES, UPGRADES, budgetForLevel, hullMultiplier, magnetRange,
+  ANIMALS, ANIMAL_ORDER, BLOCKS, BLOCK_ORDER, BLOCK_DISPLAY, FIRST_SPECIAL_COLOR, CAPTAIN_CRATE_COOLDOWN_MS, COLORS, SHIPYARD_SIZES, UPGRADES, budgetForLevel, hullMultiplier, magnetRange,
   type AnimalId, type BlockId,
 } from '../config/data'
 import { blockBudget, canUse, isAvailable, owned, persist, plateDims } from '../core/save'
@@ -10,12 +10,14 @@ import { countByType, stats, TEMPLATES, cloneBp, type BoatStats } from '../build
 import { Editor, type PlaceError } from '../build/editor'
 import { buyBlock, buyUpgrade, unlockPart, upgradeCost, blockPack, applyFind, type Find } from '../economy/economy'
 import { platform } from '../platform/bridge'
+import { meta, ACHIEVEMENTS, dailyReward } from '../meta/meta'
+import { WORLDS } from '../world/level'
 import { audio } from '../audio/audio'
 
 type Screen = 'dock' | 'build' | 'board' | 'ride' | 'test' | 'result' | 'harbor'
-type ModalKind = 'shop' | 'settings' | 'animals' | 'pause' | 'templates' | 'colors' | 'worlds' | null
+type ModalKind = 'shop' | 'settings' | 'animals' | 'pause' | 'templates' | 'colors' | 'worlds' | 'meta' | null
 
-const animalColor: Record<AnimalId, string> = { penguin: '#2b2f3a', cat: '#f0a04b', frog: '#5aa840' }
+const animalColor: Record<AnimalId, string> = { penguin: '#2b2f3a', cat: '#f0a04b', frog: '#5aa840', turtle: '#4f8a4a', chicks: '#e8b820' }
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0')
 
 export class UI {
@@ -79,6 +81,7 @@ export class UI {
             <button data-a="build" id="btn-build">${icon('hammer')}${t('build')}</button>
             <button data-a="shop" id="btn-shop">${icon('cart')}${t('shop')}</button>
             <button data-a="animals">${icon('paw')}${t('animals')}</button>
+            ${meta.dailyOk || meta.tasksOk || meta.achOk ? `<button data-a="meta" id="btn-meta" class="badge-host">${icon('star')}${t('goals')}${meta.hasClaimable ? '<i class="badge"></i>' : ''}</button>` : ''}
           </div>
           ${platform.rewardedSupported ? `<div class="row"><button class="ad" data-a="crate" id="btn-crate">${icon('crate')}<span>${t('ad_crate')}</span></button></div>` : ''}
         </div>`
@@ -364,11 +367,45 @@ export class UI {
   private worldMap() {
     return [1, 2, 3, 4, 5].map((w) => {
       const open = this.game.isWorldOpen(w)
-      const exists = w <= 2
+      const exists = w <= WORLDS.length
       const cls = `w ${this.s.harborReached.includes(w) ? 'done' : ''} ${open ? '' : 'next'} ${w === this.game.world ? 'cur' : ''}`
       const status = !exists ? t('coming_soon') : !open ? `${icon('lock')}` : this.s.harborReached.includes(w) ? icon('check') : ''
       return `<${open ? 'button' : 'div'} class="${cls}" ${open ? `data-a="pick-world" data-v="${w}"` : ''}><div class="num">${w}</div>${t('world_' + w)}<div>${status}</div></${open ? 'button' : 'div'}>`
     }).join('')
+  }
+
+  private metaTab: 'daily' | 'tasks' | 'ach' = 'daily'
+
+  private metaHtml() {
+    const tabs = ([['daily', meta.dailyOk], ['tasks', meta.tasksOk], ['ach', true]] as const).filter((x) => x[1])
+    if (!tabs.some((x) => x[0] === this.metaTab)) this.metaTab = tabs[0][0]
+    let body = ''
+    if (this.metaTab === 'daily') {
+      const d = meta.daily
+      body = `<div class="daily">${d.rewards.map((id, i) => {
+        const r = dailyReward(id)
+        const what = [r.gold ? `${icon('coin')} ${r.gold}` : '', ...Object.entries(r.blocks ?? {}).map(([b, n]) => `${n}× ${t('b_' + b)}`), r.animal ? t('a_' + r.animal) : '', r.color !== undefined ? t('special_color') : ''].filter(Boolean).join('<br>')
+        const state = i < d.day || (i === d.day && !d.claimable) ? 'done' : i === d.day ? 'now' : ''
+        return `<div class="day ${state}"><div class="dn">${t('day_n', { n: i + 1 })}</div><div>${what}</div>${state === 'done' ? icon('check') : ''}</div>`
+      }).join('')}</div>
+      ${d.claimable ? `<button class="primary big" data-a="claim-daily" style="width:100%;margin-top:10px">${icon('chest')} ${t('claim')}</button>` : `<p class="hint">${t('daily_come_back')}</p>`}`
+    } else if (this.metaTab === 'tasks') {
+      body = meta.tasks.map((tk) => `<div class="task">
+        <div class="tn">${t('task_' + tk.id)}<span class="tt">${t(tk.type === 'weekly' ? 'weekly' : 'daily_t')}</span></div>
+        <div class="tbar"><i style="width:${Math.min(100, tk.progress / tk.amount * 100)}%"></i><span>${Math.min(tk.progress, tk.amount)}/${tk.amount}</span></div>
+        ${tk.claimed ? `<span class="chip small">${icon('check')}</span>` : `<button class="primary" data-a="claim-task" data-v="${tk.id}" ${tk.completed ? '' : 'disabled'}>${icon('coin')} ${tk.gold}</button>`}
+      </div>`).join('')
+    } else {
+      body = ACHIEVEMENTS.map((id) => `<div class="task ${meta.unlocked.has(id) ? '' : 'locked'}"><div class="tn">${icon(meta.unlocked.has(id) ? 'star' : 'lock')} ${t('ach_' + id)}</div></div>`).join('')
+    }
+    return `<div class="backdrop"><div class="modal">
+      <header><h2>${icon('star')} ${t('goals')}</h2><div class="chip" id="gold">${icon('coin')}<span>${fmt(this.s.gold)}</span></div><button class="round" data-a="close">${icon('close')}</button></header>
+      <div class="tabs">${tabs.map(([k]) => `<button class="${this.metaTab === k ? 'on' : ''}" data-a="meta-tab" data-v="${k}">${t('tab_' + k)}</button>`).join('')}</div>
+      <div class="body">${body}</div></div></div>`
+  }
+
+  toastAchievement(id: string) {
+    this.toast(`${t('achievement')}: ${t('ach_' + id)}`, 'gold')
   }
 
   private worldsHtml() {
@@ -397,6 +434,7 @@ export class UI {
     else if (kind === 'templates') html = this.templatesHtml()
     else if (kind === 'colors') html = this.colorsHtml()
     else if (kind === 'worlds') html = this.worldsHtml()
+    else if (kind === 'meta') html = this.metaHtml()
     this.modalLayer.innerHTML = html
     this.updateHand()
   }
@@ -466,7 +504,7 @@ export class UI {
   }
 
   private animalsHtml() {
-    const phase2 = ['turtle', 'chicks', 'hamster']
+    const phase2 = ['hamster']
     const cards = ANIMAL_ORDER.map((a) => {
       const has = this.s.animals.includes(a)
       return `<div class="card ${has ? '' : 'locked'}">
@@ -511,7 +549,7 @@ export class UI {
 
   private colorsHtml() {
     const ed = this.game.editor!
-    const sw = COLORS.map((c, i) => `<button class="${ed.color === i ? 'sel' : ''}" data-a="color" data-v="${i}" style="background:${c < 0 ? 'conic-gradient(#c98a4b 0 25%, #9aa3ad 0 50%, #f4f1e6 0 75%, #3d4450 0)' : hex(c)}" aria-label="color ${i}"></button>`).join('')
+    const sw = COLORS.map((c, i) => i >= FIRST_SPECIAL_COLOR && !this.s.specialColors.includes(i) ? '' : `<button class="${ed.color === i ? 'sel' : ''}" data-a="color" data-v="${i}" style="background:${c < 0 ? 'conic-gradient(#c98a4b 0 25%, #9aa3ad 0 50%, #f4f1e6 0 75%, #3d4450 0)' : hex(c)}" aria-label="color ${i}"></button>`).join('')
     return `<div class="backdrop"><div class="modal" style="width:min(420px,100%)">
       <header><h2>${icon('palette')} ${t('paint')}</h2><button class="round" data-a="close">${icon('close')}</button></header>
       <div class="body"><div class="palette">${sw}</div></div>
@@ -533,6 +571,18 @@ export class UI {
         break
       case 'animals': this.openModal('animals'); break
       case 'worlds': this.openModal('worlds'); break
+      case 'meta': this.openModal('meta'); break
+      case 'meta-tab': this.metaTab = v as 'daily'; this.openModal('meta'); break
+      case 'claim-daily': {
+        const id = await meta.claimDaily(s)
+        if (id) { audio.play('chest'); this.toast(t('claimed'), 'gold') }
+        this.openModal('meta')
+        break
+      }
+      case 'claim-task':
+        if (await meta.claimTask(s, v!)) { audio.play('coin'); this.toast(t('claimed'), 'gold') }
+        this.openModal('meta')
+        break
       case 'pick-world': {
         const w = Number(v)
         if (this.screen === 'harbor') { g.leaveHarbor(w); break }

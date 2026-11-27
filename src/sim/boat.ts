@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { RAPIER, type Physics } from './physics'
 import {
   ANIMALS, BALLOON_LIFT, BLOCKS, DAMAGE_FACTOR, DAMAGE_MIN_SPEED, MOTOR_THRUST, ROCKET_CHARGES, ROCKET_DURATION, ROCKET_FORCE,
-  SPLASH_FACTOR, SPLASH_MIN_SPEED, hullMultiplier, type AnimalId, type BlockDef,
+  SHIELD_POOL, SPLASH_FACTOR, SPLASH_MIN_SPEED, hullMultiplier, type AnimalId, type BlockDef,
 } from '../config/data'
 import { typeOf, type Blueprint, type BlockEntry } from '../build/blueprint'
 import { cellToLocal } from '../render/models'
@@ -87,7 +87,7 @@ export class Boat {
       const desc = RAPIER.ColliderDesc.cuboid(0.49, h / 2 - 0.01, 0.49)
         .setTranslation(local.x, ly, local.z)
         .setMass(def.weight)
-        .setFriction(0.4)
+        .setFriction(def.id === 'ice' ? 0 : 0.4)
         .setRestitution(0.1)
         .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)
       const c = phys.world.createCollider(desc, this.body)
@@ -97,6 +97,7 @@ export class Boat {
       if (def.id === 'rocket') this.rocketCharges += ROCKET_CHARGES
     })
     this.aliveCount = this.blocks.length
+    this.resetShields()
     this.assignRiders(animals)
   }
 
@@ -304,13 +305,29 @@ export class Boat {
     if (speed <= DAMAGE_MIN_SPEED) return speed
     let dmg = (speed - DAMAGE_MIN_SPEED) * DAMAGE_FACTOR * factor
     if (b.def.id === 'rubber') dmg *= 0.5
+    if (b.def.id === 'ice') dmg *= 0.6 // slides off
     this.damage(blockIndex, dmg)
     return speed
+  }
+
+  /** Damage the shields still absorb in this section. */
+  shieldPool = 0
+  shieldHit = 0
+
+  resetShields() {
+    this.shieldPool = this.blocks.filter((b) => b.alive && b.def.id === 'shield').length * SHIELD_POOL
   }
 
   damage(i: number, amount: number) {
     const b = this.blocks[i]
     if (!b.alive || amount <= 0) return
+    if (this.shieldPool > 0 && this.current) {
+      const absorbed = Math.min(this.shieldPool, amount)
+      this.shieldPool -= absorbed
+      amount -= absorbed
+      this.shieldHit = 0.4
+      if (amount <= 0) return
+    }
     b.hp -= amount
     const at = this.worldOf(b.local, new THREE.Vector3())
     this.events.onDamage(i, amount, at)
@@ -359,7 +376,7 @@ export class Boat {
     const tilt = this.tilt()
     this.riders.forEach((r, i) => {
       if (!r.aboard || r.seated) return
-      if (tilt > ANIMALS[r.animal].tiltLimitDeg || (hardHit && r.animal !== 'cat') || (hardHit && Math.random() < 0.35)) this.loseRider(i)
+      if (tilt > ANIMALS[r.animal].tiltLimitDeg || (hardHit && r.animal !== 'cat' && r.animal !== 'turtle') || (hardHit && r.animal === 'cat' && Math.random() < 0.35) || (hardHit && r.animal === 'turtle' && Math.random() < 0.1)) this.loseRider(i)
     })
   }
 

@@ -244,3 +244,18 @@ h4 { margin: 8px 0; }
 .worldchip { font-size: 15px; margin: 0 auto; flex: 0 1 auto !important; flex-direction: row !important; min-width: 0 !important; }
 .worldmap button.w { font: inherit; display: block; min-height: 0; box-shadow: 0 3px 0 #d8ceb6; }
 .worldmap .w.cur { border-color: var(--yellow); background: #fff6d6; }
+
+.badge-host { position: relative; }
+.badge { position: absolute; top: 4px; right: 8px; width: 12px; height: 12px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 2px #fff; }
+.daily { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.day { background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 8px 6px; text-align: center; font-size: 12.5px; font-weight: 700; min-height: 92px; display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center; }
+.day .dn { font-weight: 900; font-size: 14px; }
+.day.now { border-color: var(--yellow); background: #fff6d6; transform: scale(1.04); }
+.day.done { opacity: .55; }
+.task { display: flex; gap: 10px; align-items: center; background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 8px 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.task.locked { opacity: .55; }
+.task .tn { flex: 1 1 160px; font-weight: 800; }
+.task .tt { display: inline-block; margin-left: 6px; font-size: 11px; color: var(--muted); }
+.tbar { flex: 1 1 120px; height: 20px; border-radius: 10px; background: #e5e5e5; position: relative; overflow: hidden; }
+.tbar i { position: absolute; inset: 0; width: 0; background: var(--green); }
+.tbar span { position: relative; display: block; text-align: center; font-size: 12px; font-weight: 800; line-height: 20px; }

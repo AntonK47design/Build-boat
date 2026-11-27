@@ -3,9 +3,10 @@ import { RAPIER, type Physics } from '../sim/physics'
 import type { River } from './river'
 import { rng } from '../render/textures'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { CROC_DAMAGE } from '../config/data'
+import { CROC_DAMAGE, ICICLE_DAMAGE } from '../config/data'
 
 export interface Croc {
+  kind: 'croc' | 'floe'
   body: RAPIER.RigidBody
   collider: RAPIER.Collider
   mesh: THREE.Group
@@ -17,6 +18,16 @@ export interface Croc {
   alive: boolean
   dive: number
   yaw: number
+}
+
+interface Icicle {
+  body: RAPIER.RigidBody
+  mesh: THREE.Mesh
+  marker: THREE.Mesh
+  top: THREE.Vector3
+  water: number
+  period: number
+  offset: number
 }
 
 interface Swing {
@@ -62,6 +73,7 @@ export class Obstacles {
   crocs: Croc[] = []
   swings: Swing[] = []
   whirls: THREE.Mesh[] = []
+  icicles: Icicle[] = []
   private whirlMat: THREE.ShaderMaterial
   coins: Coin[] = []
   coinMesh: THREE.InstancedMesh
@@ -78,6 +90,10 @@ export class Obstacles {
     const crocMat = new THREE.MeshLambertMaterial({ color: 0x4d7a2a, flatShading: true })
     const eyeMat = new THREE.MeshLambertMaterial({ color: 0xfff6a0, emissive: 0x333300 })
     const vineMat = new THREE.LineBasicMaterial({ color: 0x2f5d1e })
+    const iceMat = new THREE.MeshLambertMaterial({ color: 0xcdefff, flatShading: true, emissive: 0x16323d })
+    const snowMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true })
+    const rampMat = new THREE.MeshLambertMaterial({ color: 0xbfe9ff, transparent: true, opacity: 0.85, flatShading: true })
+    const arches = new Set<number>()
     this.whirlMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
       uniforms: { uTime: { value: 0 } },
@@ -137,7 +153,7 @@ export class Obstacles {
           mesh.add(bm, new THREE.Mesh(crocEyes, eyeMat))
           mesh.scale.setScalar(1.25)
           this.group.add(mesh)
-          this.crocs.push({ body, collider, mesh, s, lat: o.lat, amp: o.amp, speed: o.speed, phase: r() * 6.28, alive: true, dive: 0, yaw: 0 })
+          this.crocs.push({ kind: 'croc', body, collider, mesh, s, lat: o.lat, amp: o.amp, speed: o.speed, phase: r() * 6.28, alive: true, dive: 0, yaw: 0 })
         } else if (o.type === 'swing') {
           const len = 7.2
           const body = phys.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased())
@@ -163,6 +179,65 @@ export class Obstacles {
           m.position.copy(river.point(s, o.lat * (sm.w / 2 - 1), 0.06))
           this.group.add(m)
           this.whirls.push(m)
+        } else if (o.type === 'floe') {
+          const p = river.point(s, o.lat * (sm.w / 2 - 1), 0.05)
+          const body = phys.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(p.x, p.y, p.z))
+          const collider = phys.world.createCollider(RAPIER.ColliderDesc.cylinder(0.4, o.r).setFriction(0.05), body)
+          phys.tag(collider, { kind: 'obstacle' })
+          const mesh = new THREE.Group()
+          const slab = new THREE.Mesh(new THREE.CylinderGeometry(o.r, o.r * 0.85, 0.8, 6), iceMat)
+          slab.rotation.y = r() * 3
+          const snow = new THREE.Mesh(new THREE.CylinderGeometry(o.r * 0.8, o.r * 0.95, 0.15, 6), snowMat)
+          snow.position.y = 0.45
+          snow.rotation.y = slab.rotation.y + 0.3
+          slab.castShadow = true
+          mesh.add(slab, snow)
+          this.group.add(mesh)
+          this.crocs.push({ kind: 'floe', body, collider, mesh, s, lat: o.lat, amp: o.amp, speed: o.speed, phase: r() * 6.28, alive: true, dive: 0, yaw: r() * 6 })
+        } else if (o.type === 'icicle') {
+          const lat = o.lat * (sm.w / 2 - 1)
+          const top = river.point(s, lat, 8.4)
+          const water = river.levelAt(s)
+          const body = phys.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(top.x, top.y, top.z))
+          const c = phys.world.createCollider(RAPIER.ColliderDesc.cone(0.9, 0.4), body)
+          phys.tag(c, { kind: 'obstacle', damage: ICICLE_DAMAGE })
+          const g = new THREE.ConeGeometry(0.4, 1.8, 6)
+          g.rotateX(Math.PI)
+          const mesh = new THREE.Mesh(g, iceMat)
+          const marker = new THREE.Mesh(new THREE.RingGeometry(0.7, 1.0, 20), new THREE.MeshBasicMaterial({ color: 0xff4040, transparent: true, opacity: 0, depthWrite: false }))
+          marker.rotation.x = -Math.PI / 2
+          marker.position.set(top.x, water + 0.08, top.z)
+          this.group.add(mesh, marker)
+          this.icicles.push({ body, mesh, marker, top, water, period: o.period, offset: o.offset })
+          // one ice arch per position
+          if (!arches.has(Math.round(s))) {
+            arches.add(Math.round(s))
+            const arch = new THREE.Mesh(new THREE.BoxGeometry(sm.w + 8, 1.2, 1.6), iceMat)
+            arch.position.copy(river.point(s, 0, 9.6))
+            arch.rotation.y = -sm.th
+            this.group.add(arch)
+            for (const side of [-1, 1]) {
+              const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.6, 10, 1.6), iceMat)
+              pillar.position.copy(river.point(s, side * (sm.w / 2 + 3.2), 4.6))
+              pillar.rotation.y = -sm.th
+              this.group.add(pillar)
+            }
+          }
+        } else if (o.type === 'ramp') {
+          const lat = o.lat * (sm.w / 2 - 1)
+          const p = river.point(s, lat, 0.2)
+          const qy = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -sm.th)
+          const q = qy.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.22))
+          const c = phys.world.createCollider(
+            RAPIER.ColliderDesc.cuboid(o.width / 2, 0.3, 3.1).setTranslation(p.x, p.y, p.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(0),
+            fixed,
+          )
+          phys.tag(c, { kind: 'ramp' })
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(o.width, 0.6, 6.2), rampMat)
+          mesh.position.copy(p)
+          mesh.quaternion.copy(q)
+          mesh.receiveShadow = true
+          this.group.add(mesh)
         } else if (o.type === 'snag') {
           const lat = o.side * (sm.w / 2 - o.len / 2 + 0.5)
           const p = river.point(s, lat, 0.1)
@@ -222,8 +297,43 @@ export class Obstacles {
       l.mesh.quaternion.copy(this.tmpQ)
     }
     const up = new THREE.Vector3(0, 1, 0)
+    for (const ic of this.icicles) {
+      const ph = (((t + ic.offset) % ic.period) + ic.period) % ic.period / ic.period
+      const p = ic.top.clone()
+      let visible = true
+      if (ph < 0.55) {
+        // hanging; shakes before it drops
+        if (ph > 0.38) p.x += Math.sin(t * 60) * 0.05
+        ;(ic.marker.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (ph - 0.2) / 0.35) * 0.8
+      } else if (ph < 0.75) {
+        const k = (ph - 0.55) / 0.2
+        p.y = ic.top.y - (ic.top.y - ic.water + 1) * k * k
+        ;(ic.marker.material as THREE.MeshBasicMaterial).opacity = 0.8
+      } else {
+        visible = false
+        p.y = ic.water - 30
+        ;(ic.marker.material as THREE.MeshBasicMaterial).opacity = 0
+      }
+      ic.mesh.visible = visible
+      ic.mesh.position.copy(p)
+      ic.body.setNextKinematicTranslation({ x: p.x, y: p.y, z: p.z })
+    }
     for (const c of this.crocs) {
       const sm = this.river.sample(c.s)
+      if (c.kind === 'floe') {
+        const lat = (c.lat + Math.sin(t * c.speed + c.phase) * c.amp) * (sm.w / 2 - 1.5)
+        const p = this.river.point(c.s, lat, 0.05 + Math.sin(t * 1.7 + c.phase) * 0.05 - c.dive * 1.5)
+        c.yaw += 0.003
+        if (!c.alive && c.dive < 1) c.dive = Math.min(1, c.dive + 0.03)
+        if (c.dive >= 1) c.mesh.visible = false
+        this.tmpQ.setFromAxisAngle(up, c.yaw)
+        c.body.setNextKinematicTranslation({ x: p.x, y: p.y, z: p.z })
+        c.body.setNextKinematicRotation({ x: this.tmpQ.x, y: this.tmpQ.y, z: this.tmpQ.z, w: this.tmpQ.w })
+        c.mesh.position.copy(p)
+        c.mesh.quaternion.copy(this.tmpQ)
+        c.mesh.scale.setScalar(1 - c.dive * 0.6)
+        continue
+      }
       const f = Math.sin(t * c.speed + c.phase)
       const lat = (c.lat + f * c.amp) * (sm.w / 2 - 1.5)
       const vel = Math.cos(t * c.speed + c.phase)

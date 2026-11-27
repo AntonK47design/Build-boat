@@ -16,6 +16,7 @@ export type ColliderTag =
   | { kind: 'bed' }
   | { kind: 'obstacle'; damage?: number }
   | { kind: 'debris' }
+  | { kind: 'ramp' }
 
 export class Physics {
   world: RAPIER.World

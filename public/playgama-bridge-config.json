@@ -2,18 +2,159 @@
   "advertisement": {
     "interstitial": {
       "placements": [
-        { "id": "after_result" },
-        { "id": "world_change" }
+        {
+          "id": "after_result"
+        },
+        {
+          "id": "world_change"
+        }
       ]
     },
     "rewarded": {
       "placementFallback": "gold_x2",
       "placements": [
-        { "id": "gold_x2" },
-        { "id": "repair_continue" },
-        { "id": "captain_crate" },
-        { "id": "chest_bonus" }
+        {
+          "id": "gold_x2"
+        },
+        {
+          "id": "repair_continue"
+        },
+        {
+          "id": "captain_crate"
+        },
+        {
+          "id": "chest_bonus"
+        }
       ]
     }
-  }
+  },
+  "dailyRewards": {
+    "rewards": [
+      "d1_gold50",
+      "d2_wood10",
+      "d3_gold100",
+      "d4_foam5_rocket1",
+      "d5_chicks",
+      "d6_gold200",
+      "d7_color_gold300"
+    ],
+    "cycle": true,
+    "resetOnMiss": true
+  },
+  "tasks": [
+    {
+      "id": "daily",
+      "type": "daily",
+      "items": [
+        {
+          "id": "rescue_10",
+          "targets": [
+            {
+              "id": "animal_rescued",
+              "amount": 10
+            }
+          ],
+          "rewards": [
+            {
+              "id": "gold",
+              "amount": 100
+            }
+          ]
+        },
+        {
+          "id": "coins_50",
+          "targets": [
+            {
+              "id": "coin_collected",
+              "amount": 50
+            }
+          ],
+          "rewards": [
+            {
+              "id": "gold",
+              "amount": 80
+            }
+          ]
+        },
+        {
+          "id": "sections_15",
+          "targets": [
+            {
+              "id": "section_reached",
+              "amount": 15
+            }
+          ],
+          "rewards": [
+            {
+              "id": "gold",
+              "amount": 120
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "weekly",
+      "type": "weekly",
+      "items": [
+        {
+          "id": "harbor_3_no_loss",
+          "targets": [
+            {
+              "id": "harbor_no_loss",
+              "amount": 3
+            }
+          ],
+          "rewards": [
+            {
+              "id": "gold",
+              "amount": 600
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "achievements": [
+    {
+      "id": "first_ride",
+      "name": "First ride"
+    },
+    {
+      "id": "harbor_1",
+      "name": "Lagoon River harbor"
+    },
+    {
+      "id": "harbor_2",
+      "name": "Jungle harbor"
+    },
+    {
+      "id": "harbor_3",
+      "name": "Glacier harbor"
+    },
+    {
+      "id": "rescued_100",
+      "name": "100 animals rescued"
+    },
+    {
+      "id": "rescued_1000",
+      "name": "1,000 animals rescued"
+    },
+    {
+      "id": "rescued_10000",
+      "name": "10,000 animals rescued"
+    },
+    {
+      "id": "boat_100",
+      "name": "Boat with 100 blocks"
+    },
+    {
+      "id": "harbor_no_block_loss",
+      "name": "Harbor without losing a block"
+    },
+    {
+      "id": "harbor_8_animals",
+      "name": "Harbor with 8 animals aboard"
+    }
+  ]
 }

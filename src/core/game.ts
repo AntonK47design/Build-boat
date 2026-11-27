@@ -7,7 +7,7 @@ import { River } from '../world/river'
 import { Obstacles, type Croc } from '../world/obstacles'
 import { WORLDS } from '../world/level'
 import {
-  ANIMALS, BLOCKS, CANNON_COOLDOWN, CANNON_RANGE, DECK_BONUS, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
+  ANIMALS, BLOCKS, CANNON_COOLDOWN, CANNON_RANGE, DECK_BONUS, GOLD_BLOCK_BONUS, GOLD_BLOCK_MAX, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
   WORLD_FACTOR, magnetRange, sectionGold, type AnimalId, type BlockId,
 } from '../config/data'
 import { blockBudget, canUse, ensureInventoryCovers, owned, persist, plateDims, type SaveData } from './save'
@@ -17,6 +17,7 @@ import { platform } from '../platform/bridge'
 import { audio, vibrate } from '../audio/audio'
 import { applyFind, blockPack, harborChest, type Find } from '../economy/economy'
 import type { UI } from '../ui/ui'
+import { meta } from '../meta/meta'
 
 export type Mode = 'dock' | 'build' | 'board' | 'ride' | 'test' | 'result' | 'harbor'
 export type EndReason = 'finish' | 'sunk' | 'destroyed' | 'stuck' | 'quit'
@@ -35,6 +36,10 @@ export interface RideResult {
   doubled: boolean
   newBest: boolean
   canRepair: boolean
+  goldBonus?: number
+  coins: number
+  noBlockLoss: boolean
+  sectionsThisRide: number
 }
 
 interface Debris { body: RAPIER.RigidBody; mesh: THREE.Mesh; life: number; def: (typeof BLOCKS)[BlockId] }
@@ -61,6 +66,7 @@ interface Ride {
   hits: { block: number; t: number }[]
   shake: number
   startedAt: number
+  bubble: THREE.Mesh | null
   frogJumped: Set<number>
   cannonCd: number
 }
@@ -295,6 +301,7 @@ export class Game {
     this.obstacles.resetCoins()
     this.startRideInternal(cloneBp(this.save.boat), animals, true)
     const st = stats(this.save.boat)
+    if (st.blocks >= 100 && meta.unlock(this.save, 'boat_100')) this.ui.toastAchievement('boat_100')
     platform.track('run_start', { world: this.world, blocks: st.blocks, passengers: animals.length })
     platform.message('level_started', this.world)
     audio.music('ride_1')
@@ -335,7 +342,7 @@ export class Game {
     this.ride = {
       boat, visual, riderMeshes, time: 0, section: 0, goldSections: 0, goldAnimals: 0, goldCoins: 0, coins: 0,
       checkpointS: s, sinkT: 0, stuckT: 0, stuckRef: s, repaired: this.ride?.repaired ?? false, ended: false,
-      animals, hits: [], shake: 0, startedAt: performance.now(), frogJumped: new Set(), cannonCd: 0,
+      animals, hits: [], shake: 0, startedAt: performance.now(), frogJumped: new Set(), cannonCd: 0, bubble: null,
     }
     this.acc = 0
   }
@@ -481,7 +488,7 @@ export class Game {
       if (bi === undefined) { bi = b.blockForCollider(h2); other = h1 }
       if (bi === undefined) return
       const tag = this.phys.tags.get(other)
-      if (!tag || tag.kind === 'block' || tag.kind === 'debris' || tag.kind === 'bed') return
+      if (!tag || tag.kind === 'block' || tag.kind === 'debris' || tag.kind === 'bed' || tag.kind === 'ramp') return
       const oc = this.phys.world.getCollider(other)
       const ov = new THREE.Vector3()
       const parent = oc?.parent()
@@ -648,6 +655,7 @@ export class Game {
     }
     boat.checkRiders(false)
     this.updateCannons(dt)
+    this.updateShieldBubble(dt)
     // checkpoints
     const starts = this.river.sectionStarts
     while (ride.section < starts.length && boat.s >= starts[ride.section]) {
@@ -657,6 +665,7 @@ export class Game {
       const aboard = boat.riders.filter((r) => r.aboard)
       for (const r of aboard) ride.goldAnimals += GOLD_PER_ANIMAL_CHECKPOINT * wf * (r.seated ? 1 : DECK_BONUS)
       ride.checkpointS = starts[ride.section - 1] + 2
+      boat.resetShields()
       platform.track('section_reached', { world: this.world, section: ride.section })
       audio.play('checkpoint')
       this.particles.emit(this.river.point(starts[ride.section - 1], 0, 4.5), 30, [0xffd34d, 0xe5533d, 0x47b6e6, 0x6cc551], { speed: 8, up: 3, size: 0.22, life: 1.4 })
@@ -681,6 +690,22 @@ export class Game {
   }
 
   private shots: Shot[] = []
+
+  private updateShieldBubble(dt: number) {
+    const ride = this.ride!
+    const b = ride.boat
+    if (b.shieldHit <= 0 && !ride.bubble) return
+    if (!ride.bubble) {
+      const [w, l, h] = plateDims(this.save)
+      const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: 0x7fd8ff, transparent: true, opacity: 0, depthWrite: false }))
+      m.scale.set(w * 0.75, h * 0.6 + 1, l * 0.75)
+      m.position.y = 0.8
+      ride.visual.group.add(m)
+      ride.bubble = m
+    }
+    b.shieldHit = Math.max(0, b.shieldHit - dt)
+    ;(ride.bubble.material as THREE.MeshBasicMaterial).opacity = b.shieldHit * 0.9
+  }
 
   private updateCannons(dt: number) {
     const ride = this.ride!
@@ -777,8 +802,13 @@ export class Game {
       doubled: false,
       newBest: reached > prevBest,
       canRepair: reason !== 'finish' && reason !== 'quit' && !ride.repaired,
+      coins: ride.coins,
+      noBlockLoss: ride.boat.aliveCount === ride.boat.blocks.length && !ride.repaired,
+      sectionsThisRide: ride.section,
     }
-    res.total = res.sectionGold + res.animalGold + res.coinGold + res.arrivalGold
+    const golds = ride.boat.blocks.filter((b) => b.def.id === 'gold').length
+    res.goldBonus = Math.min(GOLD_BLOCK_MAX, golds * GOLD_BLOCK_BONUS)
+    res.total = Math.round((res.sectionGold + res.animalGold + res.coinGold + res.arrivalGold) * (1 + res.goldBonus))
     this.result = res
     this.mode = 'result'
     platform.message(reason === 'finish' ? 'level_completed' : 'level_failed', this.world)
@@ -806,6 +836,21 @@ export class Game {
       }
       if (!s.bestTime[this.world] || res.time < s.bestTime[this.world]) s.bestTime[this.world] = res.time
     }
+    // tasks & achievements
+    meta.progress('coin_collected', res.coins)
+    meta.progress('section_reached', res.sectionsThisRide)
+    meta.progress('animal_rescued', res.rescued)
+    if (res.reason === 'finish' && res.rescued === res.passengers && res.passengers > 0) meta.progress('harbor_no_loss', 1)
+    const got: string[] = []
+    const un = (id: string) => { if (meta.unlock(s, id)) got.push(id) }
+    un('first_ride')
+    for (const w of s.harborReached) if (w <= 3) un('harbor_' + w)
+    if (s.rescued >= 100) un('rescued_100')
+    if (s.rescued >= 1000) un('rescued_1000')
+    if (s.rescued >= 10000) un('rescued_10000')
+    if (res.reason === 'finish' && res.noBlockLoss) un('harbor_no_block_loss')
+    if (res.reason === 'finish' && res.rescued >= 8) un('harbor_8_animals')
+    for (const id of got) this.ui.toastAchievement(id)
     platform.track('run_end', {
       reason: res.reason, world: 1, section: res.section, passengers_saved: res.rescued,
       gold: res.total * (res.doubled ? 2 : 1),

@@ -87,6 +87,17 @@ function blockGeometry(id: BlockId): THREE.BufferGeometry {
       box(0.26, 0.2, 0.26, 0.3, 0.2, 0, 0xeeeeee, 0.03),
     ])
     case 'metal': return box(0.98, 0.98, 0.98, 0, 0, 0, WHITE, 0.05)
+    case 'ice': return box(0.98, 0.98, 0.98, 0, 0, 0, WHITE, 0.16)
+    case 'gold': return mergeGeometries([
+      box(0.98, 0.98, 0.98, 0, 0, 0, WHITE, 0.1),
+      box(0.5, 0.06, 0.5, 0, 0.5, 0, 0xfff3b0, 0.02),
+    ])
+    case 'shield': return mergeGeometries([
+      box(0.9, 0.3, 0.9, 0, -0.35, 0, 0xd9d9d9),
+      paint(new THREE.SphereGeometry(0.42, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, -0.2, 0), WHITE),
+      cyl(0.06, 0.06, 0.5, 6, 0xeeeeee, (g) => g.translate(0, 0.35, 0)),
+      paint(new THREE.SphereGeometry(0.1, 8, 6).translate(0, 0.62, 0), 0xfff6a0),
+    ])
     case 'cannon': return mergeGeometries([
       box(0.9, 0.3, 0.9, 0, -0.35, 0, 0x8a5a2b),
       cyl(0.17, 0.24, 1.1, 10, WHITE, (g) => { g.rotateX(Math.PI / 2 - 0.15); g.translate(0, 0.12, -0.15) }),
@@ -213,6 +224,34 @@ function sphere(r: number, x: number, y: number, z: number, col: number, sx = 1,
 }
 
 function animalGeometry(id: AnimalId) {
+  if (id === 'turtle') {
+    return mergeGeometries([
+      sphere(0.34, 0, 0.26, 0.04, 0x4f8a4a, 1.1, 0.6, 1.2),
+      sphere(0.3, 0, 0.12, 0.04, 0xd9c27a, 1.15, 0.3, 1.25),
+      sphere(0.15, 0, 0.3, -0.4, 0x8fbf6a),
+      sphere(0.05, -0.07, 0.36, -0.52, 0xffffff),
+      sphere(0.05, 0.07, 0.36, -0.52, 0xffffff),
+      sphere(0.025, -0.07, 0.36, -0.56, 0x111111),
+      sphere(0.025, 0.07, 0.36, -0.56, 0x111111),
+      sphere(0.09, -0.28, 0.08, -0.2, 0x8fbf6a, 1, 0.5, 1.4),
+      sphere(0.09, 0.28, 0.08, -0.2, 0x8fbf6a, 1, 0.5, 1.4),
+      sphere(0.09, -0.28, 0.08, 0.3, 0x8fbf6a, 1, 0.5, 1.4),
+      sphere(0.09, 0.28, 0.08, 0.3, 0x8fbf6a, 1, 0.5, 1.4),
+    ])
+  }
+  if (id === 'chicks') {
+    const parts: THREE.BufferGeometry[] = []
+    for (const [x, z] of [[-0.18, 0.08], [0.18, 0.08], [0, -0.16]] as const) {
+      parts.push(
+        sphere(0.14, x, 0.16, z, 0xffd84a),
+        sphere(0.1, x, 0.33, z - 0.04, 0xffd84a),
+        sphere(0.025, x - 0.04, 0.36, z - 0.13, 0x111111),
+        sphere(0.025, x + 0.04, 0.36, z - 0.13, 0x111111),
+        paint(new THREE.ConeGeometry(0.03, 0.07, 5).rotateX(-Math.PI / 2).translate(x, 0.32, z - 0.15), 0xf2a33a),
+      )
+    }
+    return mergeGeometries(parts)
+  }
   if (id === 'frog') {
     return mergeGeometries([
       sphere(0.3, 0, 0.2, 0.02, 0x6cc551, 1.1, 0.7, 1.1),

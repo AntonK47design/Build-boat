@@ -75,6 +75,7 @@ export function harborChest(s: SaveData, world: number): Find {
   if (opened === 0) {
     if (world === 1) return { gold: CHEST_FIRST, blocks: { rubber: 3 }, animal: 'cat', parts: [] }
     if (world === 2) return { gold: Math.round(CHEST_FIRST * wf), blocks: { metal: 4 }, animal: 'frog', parts: [] }
+    if (world === 3) return { gold: Math.round(CHEST_FIRST * wf), blocks: { ice: 6 }, animal: 'turtle', parts: [] }
     return { gold: Math.round(CHEST_FIRST * wf), blocks: blockPack(s, 10), parts: [] }
   }
   const r = Math.random()

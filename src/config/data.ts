@@ -4,7 +4,7 @@
 export type BlockId =
   | 'wood' | 'plank' | 'foam' | 'stone' | 'rubber'
   | 'seat' | 'rudder' | 'motor' | 'rocket' | 'balloon' | 'magnet'
-  | 'metal' | 'cannon'
+  | 'metal' | 'cannon' | 'ice' | 'gold' | 'shield'
 
 export type UnlockReq =
   | { kind: 'start' }
@@ -42,13 +42,16 @@ export const BLOCKS: Record<BlockId, BlockDef> = {
   balloon: { id: 'balloon', kind: 'part', hp: 10, weight: 1, buoyancy: 4, height: 1, price: 30, unlockPrice: 300, maxPerBoat: 6, unlock: { kind: 'harbor', world: 1 }, rotatable: false, color: 0xff6fa8 },
   metal:   { id: 'metal',   kind: 'material', hp: 120, weight: 7, buoyancy: 10, height: 1, price: 25, unlockPrice: 0, maxPerBoat: Infinity, unlock: { kind: 'harbor', world: 1 }, rotatable: false, color: 0xa9b4c2 },
   cannon:  { id: 'cannon',  kind: 'part', hp: 60, weight: 8, buoyancy: 6, height: 1, price: 50, unlockPrice: 800, maxPerBoat: 4, unlock: { kind: 'harbor', world: 1 }, rotatable: true, color: 0x3d4450 },
+  ice:     { id: 'ice',     kind: 'material', hp: 50, weight: 3, buoyancy: 10, height: 1, price: 15, unlockPrice: 0, maxPerBoat: Infinity, unlock: { kind: 'harbor', world: 2 }, rotatable: false, color: 0xbfeaff },
+  gold:    { id: 'gold',    kind: 'material', hp: 60, weight: 10, buoyancy: 10, height: 1, price: 200, unlockPrice: 0, maxPerBoat: Infinity, unlock: { kind: 'harbor', world: 3 }, rotatable: false, color: 0xffc928 },
+  shield:  { id: 'shield',  kind: 'part', hp: 40, weight: 5, buoyancy: 6, height: 1, price: 60, unlockPrice: 1200, maxPerBoat: 2, unlock: { kind: 'harbor', world: 2 }, rotatable: false, color: 0x47b6e6 },
   magnet:  { id: 'magnet',  kind: 'part', hp: 40, weight: 4, buoyancy: 5, height: 1, price: 60, unlockPrice: 350, maxPerBoat: 2, unlock: { kind: 'section', world: 1, section: 9 }, rotatable: false, color: 0xd23b3b },
 }
 
 /** Index order is stored in blueprints: only ever append. */
-export const BLOCK_ORDER: BlockId[] = ['wood', 'plank', 'foam', 'stone', 'rubber', 'seat', 'rudder', 'motor', 'rocket', 'balloon', 'magnet', 'metal', 'cannon']
+export const BLOCK_ORDER: BlockId[] = ['wood', 'plank', 'foam', 'stone', 'rubber', 'seat', 'rudder', 'motor', 'rocket', 'balloon', 'magnet', 'metal', 'cannon', 'ice', 'gold', 'shield']
 /** Order shown in shop and block bar. */
-export const BLOCK_DISPLAY: BlockId[] = ['wood', 'plank', 'foam', 'stone', 'rubber', 'metal', 'seat', 'rudder', 'motor', 'rocket', 'balloon', 'magnet', 'cannon']
+export const BLOCK_DISPLAY: BlockId[] = ['wood', 'plank', 'foam', 'stone', 'rubber', 'metal', 'ice', 'gold', 'seat', 'rudder', 'motor', 'rocket', 'balloon', 'magnet', 'cannon', 'shield']
 
 /** Extra upward force per balloon (independent of water). */
 export const BALLOON_LIFT = 6
@@ -61,15 +64,25 @@ export const CANNON_RANGE = 24
 export const CANNON_COOLDOWN = 1.4
 /** Extra fixed damage when a crocodile rams a block. */
 export const CROC_DAMAGE = 18
+export const ICICLE_DAMAGE = 25
+/** Damage absorbed per shield in each section. */
+export const SHIELD_POOL = 50
+/** +1 % gold per gold block, capped. */
+export const GOLD_BLOCK_BONUS = 0.01
+export const GOLD_BLOCK_MAX = 0.1
 
 // 12 free colours; index 0 = "material default"
 export const COLORS: number[] = [
   -1, 0xe5533d, 0xf2b134, 0xf7e05e, 0x6cc551, 0x2fa38a,
   0x47b6e6, 0x2f6fd8, 0x8b5cd6, 0xff6fa8, 0xf4f1e6, 0x4a4f5a,
+  // special colours (rewards)
+  0xffd700,
 ]
+/** Colour ids 12+ must be earned. */
+export const FIRST_SPECIAL_COLOR = 12
 
 // ---------------------------------------------------------------- Passengers
-export type AnimalId = 'penguin' | 'cat' | 'frog'
+export type AnimalId = 'penguin' | 'cat' | 'frog' | 'turtle' | 'chicks'
 export interface AnimalDef {
   id: AnimalId
   arrivalBonus: number
@@ -81,9 +94,11 @@ export interface AnimalDef {
 export const ANIMALS: Record<AnimalId, AnimalDef> = {
   penguin: { id: 'penguin', arrivalBonus: 15, weight: 2, tiltLimitDeg: 35, unlock: start, color: 0x2b2f3a },
   frog:    { id: 'frog',    arrivalBonus: 20, weight: 2, tiltLimitDeg: 35, unlock: { kind: 'harbor', world: 2 }, color: 0x6cc551 },
+  turtle:  { id: 'turtle',  arrivalBonus: 25, weight: 4, tiltLimitDeg: 60, unlock: { kind: 'harbor', world: 3 }, color: 0x4f8a4a },
+  chicks:  { id: 'chicks',  arrivalBonus: 30, weight: 2, tiltLimitDeg: 35, unlock: { kind: 'start' }, color: 0xffd84a },
   cat:     { id: 'cat',     arrivalBonus: 20, weight: 2, tiltLimitDeg: 45, unlock: { kind: 'harbor', world: 1 }, color: 0xf0a04b },
 }
-export const ANIMAL_ORDER: AnimalId[] = ['penguin', 'cat', 'frog']
+export const ANIMAL_ORDER: AnimalId[] = ['penguin', 'cat', 'frog', 'turtle', 'chicks']
 export const DECK_BONUS = 1.5
 export const MAX_DECK_ANIMALS = 4
 export const HARD_HIT_SPEED = 6 // m/s – free-standing animals fall off

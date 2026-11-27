@@ -9,6 +9,9 @@ export type ObstacleSpec =
   | { type: 'croc'; at: number; lat: number; amp: number; speed: number } // rams the boat
   | { type: 'swing'; at: number; amp: number; speed: number } // log swinging on lianas
   | { type: 'whirl'; at: number; lat: number; r: number } // whirlpool pulls the boat in
+  | { type: 'floe'; at: number; lat: number; r: number; amp: number; speed: number } // ice floe, cannon can break it
+  | { type: 'icicle'; at: number; lat: number; period: number; offset: number } // falls from an ice arch
+  | { type: 'ramp'; at: number; lat: number; width: number } // slippery ice ramp, launches the boat
 
 export interface CoinTrail { at: number; len: number; lat0: number; lat1: number; n: number }
 
@@ -27,7 +30,7 @@ export interface SectionSpec {
 export interface WorldSpec {
   id: number
   palette: { water: number; deep: number; grass: number; sand: number; sky: number; fog: number; tree: number }
-  trees?: 'round' | 'jungle'
+  trees?: 'round' | 'jungle' | 'pine'
   dockLength: number
   harborLength: number
   sections: SectionSpec[]
@@ -39,6 +42,9 @@ const snag = (at: number, side: -1 | 1, len = 6): ObstacleSpec => ({ type: 'snag
 const croc = (at: number, lat = 0, amp = 0.6, speed = 0.7): ObstacleSpec => ({ type: 'croc', at, lat, amp, speed })
 const swing = (at: number, amp = 0.75, speed = 1.1): ObstacleSpec => ({ type: 'swing', at, amp, speed })
 const whirl = (at: number, lat: number, r = 3.6): ObstacleSpec => ({ type: 'whirl', at, lat, r })
+const floe = (at: number, lat = 0, r = 1.9, amp = 0.35, speed = 0.4): ObstacleSpec => ({ type: 'floe', at, lat, r, amp, speed })
+const icicle = (at: number, lat: number, period = 2.6, offset = 0): ObstacleSpec => ({ type: 'icicle', at, lat, period, offset })
+const ramp = (at: number, lat: number, width = 5): ObstacleSpec => ({ type: 'ramp', at, lat, width })
 const coins = (at: number, len: number, lat0: number, lat1: number, n = 6): CoinTrail => ({ at, len, lat0, lat1, n })
 
 export const WORLD1: WorldSpec = {
@@ -190,7 +196,78 @@ export const WORLD2: WorldSpec = {
   ],
 }
 
-export const WORLDS: WorldSpec[] = [WORLD1, WORLD2]
+export const WORLD3: WorldSpec = {
+  id: 3,
+  palette: { water: 0x7fd3ee, deep: 0x2f8fc4, grass: 0xeef5fa, sand: 0xc4dcea, sky: 0xd4ecfa, fog: 0xe4f3fb, tree: 0x2f6b4f },
+  trees: 'pine',
+  dockLength: 45,
+  harborLength: 60,
+  sections: [
+    {
+      length: 65, width: 18, current: 5.0,
+      obstacles: [floe(20, -0.3), floe(36, 0.4, 2.2), rock(50, -0.4), floe(58, 0.1, 1.7, 0.5, 0.5)],
+      coins: [coins(10, 12, 0, 0, 5), coins(40, 10, -0.6, -0.6, 4)],
+    },
+    {
+      length: 65, width: 17, current: 5.2,
+      curves: [{ at: 15, len: 30, angle: 24 }],
+      obstacles: [icicle(18, -0.3, 2.4, 0), icicle(18, 0.3, 2.4, 1.2), floe(32, 0), icicle(48, 0, 2.2, 0.5), icicle(48, -0.55, 2.2, 1.6), icicle(48, 0.55, 2.2, 1.6)],
+      coins: [coins(20, 10, 0.6, 0.6, 4), coins(52, 10, 0, 0, 4)],
+    },
+    {
+      length: 70, width: 18, current: 5.4,
+      obstacles: [ramp(22, -0.45), floe(30, 0.4), ramp(46, 0.45), floe(56, -0.3, 2), rock(64, 0.2)],
+      coins: [coins(20, 6, -0.45, -0.45, 3), coins(44, 6, 0.45, 0.45, 3)],
+    },
+    {
+      length: 70, width: 16, current: 5.6,
+      waterfall: { at: 46, drop: 3.5 },
+      obstacles: [floe(14, 0.2, 2), icicle(26, -0.4, 2.2, 0.3), icicle(26, 0.2, 2.2, 1.4), floe(36, -0.3), rock(58, 0.4), floe(64, -0.2, 1.7)],
+      coins: [coins(28, 10, 0, 0, 4), coins(48, 8, 0, 0, 3)],
+    },
+    {
+      length: 70, width: 16, current: 5.8,
+      curves: [{ at: 10, len: 30, angle: -32 }],
+      obstacles: [ramp(14, 0), floe(26, -0.4, 2), floe(26, 0.45, 1.6), icicle(40, -0.3, 2, 0), icicle(40, 0.3, 2, 1), ramp(54, -0.4), floe(64, 0.3, 2.1)],
+      coins: [coins(12, 6, 0, 0, 3), coins(52, 6, -0.4, -0.4, 3)],
+    },
+    {
+      length: 75, width: 15, current: 6.0,
+      rapids: [{ at: 6, len: 24 }],
+      waterfall: { at: 52, drop: 4 },
+      obstacles: [floe(10, 0.3, 1.8, 0.4, 0.6), floe(20, -0.3, 1.8, 0.4, 0.6), icicle(34, 0, 1.9, 0), icicle(34, -0.5, 1.9, 0.9), icicle(34, 0.5, 1.9, 0.9), floe(62, 0.2, 2), rock(68, -0.4)],
+      coins: [coins(8, 20, 0, 0, 7), coins(54, 10, 0, 0, 4)],
+    },
+    {
+      length: 75, width: 15, current: 6.2,
+      curves: [{ at: 20, len: 35, angle: 38 }],
+      obstacles: [ramp(12, 0.35), icicle(24, -0.35, 1.8, 0.4), floe(34, 0.3, 2.1), ramp(44, -0.35), icicle(56, 0.3, 1.8, 0), icicle(56, -0.3, 1.8, 0.9), floe(68, 0, 2)],
+      coins: [coins(10, 6, 0.35, 0.35, 3), coins(42, 6, -0.35, -0.35, 3), coins(60, 10, 0, 0, 4)],
+    },
+    {
+      length: 75, width: 13, current: 6.5,
+      narrows: [{ at: 15, len: 30, width: 10 }],
+      obstacles: [floe(8, 0.3), icicle(20, 0, 1.7, 0), icicle(28, -0.4, 1.7, 0.8), icicle(36, 0.4, 1.7, 0.4), floe(52, -0.2, 1.8, 0.5, 0.7), ramp(62, 0.3, 4.5), rock(70, -0.4)],
+      coins: [coins(15, 30, 0, 0, 9), coins(60, 6, 0.3, 0.3, 3)],
+    },
+    {
+      length: 80, width: 14, current: 6.8,
+      rapids: [{ at: 8, len: 24 }],
+      waterfall: { at: 46, drop: 4.5 },
+      obstacles: [floe(12, -0.3, 1.8, 0.5, 0.7), floe(22, 0.3, 1.8, 0.5, 0.7), icicle(34, 0, 1.6, 0), icicle(34, 0.55, 1.6, 0.8), ramp(58, -0.35, 4.5), floe(66, 0.35, 2), icicle(74, -0.2, 1.6, 0.5)],
+      coins: [coins(8, 22, 0.5, -0.5, 8), coins(56, 6, -0.35, -0.35, 3)],
+    },
+    {
+      length: 80, width: 13, current: 7.2,
+      narrows: [{ at: 6, len: 20, width: 10 }],
+      waterfall: { at: 70, drop: 6 },
+      obstacles: [icicle(10, -0.3, 1.5, 0), icicle(10, 0.3, 1.5, 0.75), floe(22, 0, 1.8, 0.5, 0.8), ramp(34, 0.35, 4.5), floe(44, -0.3, 2), icicle(54, 0, 1.5, 0.3), floe(62, 0.3, 1.8)],
+      coins: [coins(8, 16, 0, 0, 6), coins(32, 6, 0.35, 0.35, 3), coins(72, 8, 0, 0, 3)],
+    },
+  ],
+}
+
+export const WORLDS: WorldSpec[] = [WORLD1, WORLD2, WORLD3]
 
 /**
  * Adds a fixed, seeded set of extra rocks and logs so every section is busy.
@@ -204,7 +281,7 @@ function passable(obs: ObstacleSpec[], at: number, w: number) {
     if (Math.abs(o.at - at) > 5) continue
     if (o.type === 'rock') { const lat = o.lat * (w / 2 - 1); blocks.push([lat - o.r, lat + o.r]) }
     else if (o.type === 'whirl') { const lat = o.lat * (w / 2 - 1); blocks.push([lat - o.r * 1.3, lat + o.r * 1.3]) }
-    else if (o.type === 'croc' || o.type === 'swing') return false
+    else if (o.type === 'croc' || o.type === 'swing' || o.type === 'floe' || o.type === 'icicle' || o.type === 'ramp') return false
   }
   blocks.sort((a, b) => a[0] - b[0])
   let edge = -w / 2, best = 0

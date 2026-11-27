@@ -22,6 +22,8 @@ export interface SaveData {
   bestSection: Record<number, number> // world -> best section reached
   harborReached: number[]
   world: number
+  achievements: string[]
+  specialColors: number[]
   chestsOpened: Record<number, number>
   rides: number
   tutorial: number // 0..4 (4 = done)
@@ -45,6 +47,8 @@ export function defaultSave(): SaveData {
     bestSection: {},
     harborReached: [],
     world: 1,
+    achievements: [],
+    specialColors: [],
     chestsOpened: {},
     rides: 0,
     tutorial: 0,

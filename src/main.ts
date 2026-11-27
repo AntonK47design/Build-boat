@@ -33,6 +33,8 @@ async function boot() {
   platform.onAudio((a) => audio.setPlatformAudio(a))
   platform.onPause((p) => audio.setPaused(p))
 
+  const { meta } = await import('./meta/meta')
+  await meta.init(save)
   const game = new Game(document.getElementById('c') as HTMLCanvasElement, save)
   const ui = new UI(game)
   await game.init(ui)
@@ -42,6 +44,8 @@ async function boot() {
     document.getElementById('loader')!.classList.add('hide')
     setTimeout(() => document.getElementById('loader')?.remove(), 500)
     platform.gameReady()
+    // returning players: show today's reward
+    if (save.tutorial >= 4 && meta.dailyOk && meta.daily.claimable) ui.openModal('meta')
   })
   ;(window as unknown as { game: unknown }).game = game
 }

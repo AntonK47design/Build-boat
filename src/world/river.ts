@@ -303,9 +303,10 @@ export class River {
     const jungle = this.spec.trees === 'jungle'
     const trunkG = new THREE.CylinderGeometry(0.25, 0.35, jungle ? 4 : 1.6, 6)
     trunkG.translate(0, jungle ? 2 : 0.8, 0)
-    const crownG = new THREE.IcosahedronGeometry(1.5, 0)
+    const pine = this.spec.trees === 'pine'
+    const crownG = pine ? new THREE.ConeGeometry(1.3, 3.8, 6) : new THREE.IcosahedronGeometry(1.5, 0)
     if (jungle) crownG.scale(1.7, 0.75, 1.7)
-    crownG.translate(0, jungle ? 4.6 : 2.6, 0)
+    crownG.translate(0, jungle ? 4.6 : pine ? 3.1 : 2.6, 0)
     const rockG = new THREE.DodecahedronGeometry(1, 0)
     const count = Math.floor((this.sMax - this.sMin) / (jungle ? 3 : 4.5))
     const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({ color: 0x8a5a33, flatShading: true }), count)

@@ -2,7 +2,7 @@
 
 3D raft builder: build a boat from blocks, steer it down a dangerous river and bring
 animal passengers safely to the harbor. Built from the Game Design Document
-(Phase 1 MVP + first part of Phase 2: worlds 1–2, singleplayer).
+(Phase 1 MVP + most of Phase 2: worlds 1–3, retention features, singleplayer).
 
 Play: https://antonk47design.github.io/Build-boat/ (deployed by `.github/workflows/deploy.yml` on every push)
 
@@ -27,13 +27,15 @@ bundled locally) and `playgama-bridge-config.json` sit side by side.
 | Area | Status |
 | ---- | ------ |
 | Build mode | Grid with face snapping, block budget, part limits, 12 colours, mirror, rotate, undo, eraser, paint, 3 templates + 3 save slots, live float meter (symbol + %), glowing seats, 5 s still-water test |
-| Blocks | Wood, Plank, Foam, Stone, Rubber, Metal + Seat, Rudder, Motor, Rocket, Balloon, Magnet, Cannon (auto-fires at crocodiles) |
+| Blocks | Wood, Plank, Foam, Stone, Rubber, Metal, Ice (slides off rocks), Gold (+1 % gold each, max 10 %) + Seat, Rudder, Motor, Rocket, Balloon, Magnet, Cannon (auto-fires at crocodiles/floes), Shield (absorbs 50 damage per section) |
 | Ride | Per-block buoyancy, current along the river centre, drag, righting moment, steering (weak without rudder), motors, rockets (3 charges each), balloons, magnets |
 | Damage | `(impact speed − 3 m/s) × 8` per block, rubber halves it, waterfall landing damage, blocks break off and drift 3 s (max 30), destroyed seats drop their passenger |
 | End of ride | Harbor / sunk (3 s under water) / destroyed (< 3 blocks) / stuck (< 1 m in 8 s); "Repair & continue" once per ride |
 | World 2 Jungle | 10 sections with ramming crocodiles, logs swinging on lianas, whirlpools, waterfalls up to 6 m; unlocked by reaching the harbor of world 1, switch worlds on the world map |
+| World 3 Glacier | Drifting ice floes (cannon breaks them), icicles dropping from ice arches with a warning ring, slippery ice ramps that launch the boat, waterfalls up to 6 m |
+| Retention (Bridge) | Daily rewards (7-day streak: gold, wood, foam + rocket, chick trio, special colour), daily + weekly tasks, 10 achievements – via Bridge `dailyRewards`, `tasks`, `achievements`, hidden where unsupported |
 | World 1 | 10 hand-built sections (rocks, drifting logs, snags, rapids, 4 waterfalls, narrows, curves), checkpoint gates, coin trails, harbor with chest |
-| Passengers | Penguin, Cat, Frog (jumps back aboard once per ride); seats are safe, deck animals give ×1.5 gold and fall off at 35°/45° tilt or hard hits, then paddle to shore |
+| Passengers | Penguin, Cat, Frog (jumps back aboard once per ride), Turtle (heavy, rarely falls), Chick trio; seats are safe, deck animals give ×1.5 gold and fall off at 35°/45° tilt or hard hits, then paddle to shore |
 | Economy | Gold sources and prices from the GDD, unlocks by section/harbor, shop (blocks, parts, upgrades: shipyard, block budget, hull, magnet range) |
 | Monetization | Interstitial after result and on world change; rewarded: Gold ×2, Repair & continue, Captain's crate (5 min cooldown), chest bonus – hidden when unsupported |
 | Bridge | Loaded first, `initialize()` before engine, `platform.language`, storage only via Bridge (one key, read once), audio/pause events, `game_ready` once the dock is playable, analytics events from the GDD |
@@ -43,7 +45,7 @@ bundled locally) and `playgama-bridge-config.json` sit side by side.
 ## Not in this build
 - Audio files (the GDD forbids generated sound; see `CREDITS.md`).
 - Remote Config for prices (all values live in `src/config/data.ts`).
-- Rest of Phase 2 (worlds 3–5, Ice/Obsidian/Gold blocks, Shield/Cage/Wings, turtle/chicks/hamster, daily rewards, tasks, achievements, leaderboards) and Phase 3 (river race).
+- Rest of Phase 2 (worlds 4–5, Obsidian, Cage, Wings, golden hamster, leaderboards, chest luck upgrade, daily rewards, tasks, achievements, leaderboards) and Phase 3 (river race).
 
 ## Controls
 
