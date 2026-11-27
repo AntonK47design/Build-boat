@@ -55,6 +55,7 @@ export class Boat {
   aliveCount = 0
   current = true // false = still water test
   frozen = false
+  inWhirl = false
   private colliderToBlock = new Map<number, number>()
 
   constructor(
@@ -227,6 +228,19 @@ export class Boat {
         this.body.applyImpulse({ x: right.x * dv * k, y: 0, z: right.z * dv * k }, true)
       }
       // gentle pull to the middle (the current follows the river centre)
+      // whirlpools: suck towards the centre and spin around it
+      if (this.current) for (const wp2 of river.whirlpools) {
+        if (Math.abs(wp2.s - this.s) > wp2.r * 2 + 6) continue
+        const dx = wp2.x - t.x, dz = wp2.z - t.z
+        const dist = Math.hypot(dx, dz)
+        const reach = wp2.r * 1.7
+        if (dist > reach || dist < 0.01) continue
+        const k3 = (1 - dist / reach) * mass * dt
+        const nx = dx / dist, nz = dz / dist
+        this.body.applyImpulse({ x: (nx * 7 - nz * 9) * k3, y: 0, z: (nz * 7 + nx * 9) * k3 }, true)
+        this.body.applyTorqueImpulse({ x: 0, y: 2.5 * k3 * (this.dims[0] + this.dims[1]), z: 0 }, true)
+        this.inWhirl = true
+      }
       // rapids shove the boat sideways
       if (this.current && sm.rapid > 0.2) {
         const tt = performance.now() * 0.001
@@ -329,6 +343,15 @@ export class Boat {
     const b = this.blocks[r.block]
     if (b.collider) b.collider.setMass(b.def.weight)
     this.events.onRiderLost(ri)
+  }
+
+  /** Frog jumps back onto its spot. */
+  reboard(ri: number) {
+    const r = this.riders[ri]
+    const b = this.blocks[r.block]
+    if (r.aboard || !b.alive) return
+    r.aboard = true
+    b.collider?.setMass(b.def.weight + ANIMALS[r.animal].weight)
   }
 
   /** Free-standing animals fall off when tilted or on hard hits. */

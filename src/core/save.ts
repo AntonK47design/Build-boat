@@ -21,6 +21,7 @@ export interface SaveData {
   slots: (Blueprint | null)[]
   bestSection: Record<number, number> // world -> best section reached
   harborReached: number[]
+  world: number
   chestsOpened: Record<number, number>
   rides: number
   tutorial: number // 0..4 (4 = done)
@@ -43,6 +44,7 @@ export function defaultSave(): SaveData {
     slots: [null, null, null],
     bestSection: {},
     harborReached: [],
+    world: 1,
     chestsOpened: {},
     rides: 0,
     tutorial: 0,

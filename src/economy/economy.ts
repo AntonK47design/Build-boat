@@ -1,4 +1,4 @@
-import { BLOCKS, BLOCK_ORDER, CHEST_FIRST, CHEST_REPEAT, SHIPYARD_SIZES, UPGRADES, type BlockId, type UpgradeDef } from '../config/data'
+import { BLOCKS, BLOCK_ORDER, CHEST_FIRST, CHEST_REPEAT, SHIPYARD_SIZES, UPGRADES, WORLD_FACTOR, type AnimalId, type BlockId, type UpgradeDef } from '../config/data'
 import { shift } from '../build/blueprint'
 import { isAvailable, type SaveData } from '../core/save'
 import { platform } from '../platform/bridge'
@@ -47,7 +47,7 @@ export function buyUpgrade(s: SaveData, id: UpgradeDef['id']): boolean {
   return true
 }
 
-export interface Find { gold: number; blocks: Partial<Record<BlockId, number>>; animal?: 'cat'; parts: BlockId[] }
+export interface Find { gold: number; blocks: Partial<Record<BlockId, number>>; animal?: AnimalId; parts: BlockId[] }
 
 /** Random pack of available materials. */
 export function blockPack(s: SaveData, n: number): Partial<Record<BlockId, number>> {
@@ -71,11 +71,16 @@ export function applyFind(s: SaveData, f: Find) {
 export function harborChest(s: SaveData, world: number): Find {
   const opened = s.chestsOpened[world] ?? 0
   s.chestsOpened[world] = opened + 1
-  if (opened === 0) return { gold: CHEST_FIRST, blocks: { rubber: 3 }, animal: 'cat', parts: [] }
+  const wf = WORLD_FACTOR[world - 1] ?? 1
+  if (opened === 0) {
+    if (world === 1) return { gold: CHEST_FIRST, blocks: { rubber: 3 }, animal: 'cat', parts: [] }
+    if (world === 2) return { gold: Math.round(CHEST_FIRST * wf), blocks: { metal: 4 }, animal: 'frog', parts: [] }
+    return { gold: Math.round(CHEST_FIRST * wf), blocks: blockPack(s, 10), parts: [] }
+  }
   const r = Math.random()
   if (r < 0.2) {
     const lockedParts = BLOCK_ORDER.filter((id) => BLOCKS[id].kind === 'part' && isAvailable(s, id) && !s.unlockedParts.includes(id))
-    if (lockedParts.length) return { gold: CHEST_REPEAT, blocks: {}, parts: [lockedParts[0]] }
+    if (lockedParts.length) return { gold: Math.round(CHEST_REPEAT * wf), blocks: {}, parts: [lockedParts[0]] }
   }
-  return { gold: CHEST_REPEAT, blocks: blockPack(s, 8), parts: [] }
+  return { gold: Math.round(CHEST_REPEAT * wf), blocks: blockPack(s, 8), parts: [] }
 }

@@ -81,7 +81,19 @@ export function makeTextures() {
   const [pc, p] = canvas(16)
   p.fillStyle = '#ffffff'
   p.fillRect(0, 0, 16, 16)
-  return { wood: toTex(wc), stone: toTex(sc), foam: toTex(fc), rubber: toTex(rc), plain: toTex(pc) }
+  // metal: brushed lines + rivets
+  const [mc, mt] = canvas(128)
+  mt.fillStyle = '#e8e8e8'
+  mt.fillRect(0, 0, 128, 128)
+  for (let i = 0; i < 60; i++) {
+    mt.strokeStyle = `rgba(${r() < 0.5 ? '255,255,255' : '90,90,100'},${0.08 + r() * 0.12})`
+    const y = r() * 128
+    mt.beginPath(); mt.moveTo(0, y); mt.lineTo(128, y + (r() - 0.5) * 4); mt.stroke()
+  }
+  mt.fillStyle = 'rgba(60,60,70,0.45)'
+  for (const [x, y] of [[12, 12], [116, 12], [12, 116], [116, 116]]) { mt.beginPath(); mt.arc(x, y, 5, 0, Math.PI * 2); mt.fill() }
+  mt.strokeStyle = 'rgba(60,60,70,0.35)'; mt.lineWidth = 3; mt.strokeRect(1.5, 1.5, 125, 125)
+  return { wood: toTex(wc), stone: toTex(sc), foam: toTex(fc), rubber: toTex(rc), metal: toTex(mc), plain: toTex(pc) }
 }
 
 export function numberPlate(text: string, bg = '#ffffff', fg = '#1d3557') {

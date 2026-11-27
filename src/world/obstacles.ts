@@ -2,6 +2,47 @@ import * as THREE from 'three'
 import { RAPIER, type Physics } from '../sim/physics'
 import type { River } from './river'
 import { rng } from '../render/textures'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { CROC_DAMAGE } from '../config/data'
+
+export interface Croc {
+  body: RAPIER.RigidBody
+  collider: RAPIER.Collider
+  mesh: THREE.Group
+  s: number
+  lat: number
+  amp: number
+  speed: number
+  phase: number
+  alive: boolean
+  dive: number
+  yaw: number
+}
+
+interface Swing {
+  body: RAPIER.RigidBody
+  mesh: THREE.Mesh
+  rope: THREE.LineSegments
+  s: number
+  amp: number
+  speed: number
+  phase: number
+  len: number
+}
+
+const crocBody = (() => {
+  const parts: THREE.BufferGeometry[] = []
+  const b = new THREE.BoxGeometry(2.4, 0.5, 0.9); parts.push(b)
+  const sn = new THREE.BoxGeometry(1.1, 0.32, 0.6); sn.translate(1.6, -0.05, 0); parts.push(sn)
+  const tail = new THREE.ConeGeometry(0.35, 1.6, 4); tail.rotateZ(Math.PI / 2); tail.translate(-1.9, 0, 0); parts.push(tail)
+  for (let i = 0; i < 5; i++) { const r = new THREE.ConeGeometry(0.12, 0.25, 4); r.translate(-0.9 + i * 0.4, 0.33, 0); parts.push(r) }
+  return mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g).map((g) => { for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); return g }))
+})()
+const crocEyes = (() => {
+  const parts: THREE.BufferGeometry[] = []
+  for (const z of [-0.22, 0.22]) { const e = new THREE.SphereGeometry(0.13, 8, 6); e.translate(1.15, 0.33, z); parts.push(e) }
+  return mergeGeometries(parts)
+})()
 
 interface MovingLog {
   body: RAPIER.RigidBody
@@ -18,6 +59,10 @@ export interface Coin { pos: THREE.Vector3; home: THREE.Vector3; taken: boolean;
 /** Rocks, logs and coins of one world. */
 export class Obstacles {
   logs: MovingLog[] = []
+  crocs: Croc[] = []
+  swings: Swing[] = []
+  whirls: THREE.Mesh[] = []
+  private whirlMat: THREE.ShaderMaterial
   coins: Coin[] = []
   coinMesh: THREE.InstancedMesh
   group = new THREE.Group()
@@ -30,6 +75,23 @@ export class Obstacles {
     const rockMat = new THREE.MeshLambertMaterial({ color: 0x8f8a84, flatShading: true })
     const logMat = new THREE.MeshLambertMaterial({ color: 0x7a4b25, flatShading: true })
     const fixed = phys.world.createRigidBody(RAPIER.RigidBodyDesc.fixed())
+    const crocMat = new THREE.MeshLambertMaterial({ color: 0x4d7a2a, flatShading: true })
+    const eyeMat = new THREE.MeshLambertMaterial({ color: 0xfff6a0, emissive: 0x333300 })
+    const vineMat = new THREE.LineBasicMaterial({ color: 0x2f5d1e })
+    this.whirlMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      uniforms: { uTime: { value: 0 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: `uniform float uTime; varying vec2 vUv;
+        void main(){
+          vec2 p = vUv * 2.0 - 1.0; float r = length(p); if (r > 1.0) discard;
+          float a = atan(p.y, p.x);
+          float sp = sin(a * 3.0 + r * 14.0 - uTime * 5.0);
+          float alpha = smoothstep(1.0, 0.6, r) * (0.35 + 0.45 * smoothstep(0.2, 0.9, sp));
+          vec3 c = mix(vec3(0.08, 0.3, 0.32), vec3(0.9, 1.0, 1.0), smoothstep(0.3, 1.0, sp) * r);
+          gl_FragColor = vec4(c, alpha);
+        }`,
+    })
     const rockGeo = new THREE.DodecahedronGeometry(1, 0)
     spec.sections.forEach((sec, k) => {
       const s0 = river.sectionStarts[k]
@@ -64,6 +126,43 @@ export class Obstacles {
           mesh.castShadow = true
           this.group.add(mesh)
           this.logs.push({ body, mesh, s, lat: o.lat, amp: o.amp, speed: o.speed, phase: r() * 6.28 })
+        } else if (o.type === 'croc') {
+          const p = river.point(s, o.lat * (sm.w / 2 - 1), -0.15)
+          const body = phys.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(p.x, p.y, p.z))
+          const collider = phys.world.createCollider(RAPIER.ColliderDesc.cuboid(1.7, 0.4, 0.45).setFriction(0.2), body)
+          phys.tag(collider, { kind: 'obstacle', damage: CROC_DAMAGE })
+          const mesh = new THREE.Group()
+          const bm = new THREE.Mesh(crocBody, crocMat)
+          bm.castShadow = true
+          mesh.add(bm, new THREE.Mesh(crocEyes, eyeMat))
+          mesh.scale.setScalar(1.25)
+          this.group.add(mesh)
+          this.crocs.push({ body, collider, mesh, s, lat: o.lat, amp: o.amp, speed: o.speed, phase: r() * 6.28, alive: true, dive: 0, yaw: 0 })
+        } else if (o.type === 'swing') {
+          const len = 7.2
+          const body = phys.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased())
+          const c = phys.world.createCollider(RAPIER.ColliderDesc.capsule(2.2, 0.5).setRotation(quatX90()).setFriction(0.2), body)
+          phys.tag(c, { kind: 'obstacle' })
+          const g = new THREE.CylinderGeometry(0.5, 0.5, 5.4, 8)
+          g.rotateX(Math.PI / 2)
+          const mesh = new THREE.Mesh(g, logMat)
+          mesh.castShadow = true
+          const rg = new THREE.BufferGeometry()
+          rg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(12), 3))
+          const rope = new THREE.LineSegments(rg, vineMat)
+          rope.frustumCulled = false
+          // branch across the river holding the lianas
+          const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, sm.w + 8, 7), logMat)
+          beam.rotation.set(0, -sm.th, Math.PI / 2)
+          beam.position.copy(river.point(s, 0, len + 0.8))
+          this.group.add(mesh, rope, beam)
+          this.swings.push({ body, mesh, rope, s, amp: o.amp, speed: o.speed, phase: r() * 6.28, len })
+        } else if (o.type === 'whirl') {
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(o.r * 3, o.r * 3), this.whirlMat)
+          m.rotation.x = -Math.PI / 2
+          m.position.copy(river.point(s, o.lat * (sm.w / 2 - 1), 0.06))
+          this.group.add(m)
+          this.whirls.push(m)
         } else if (o.type === 'snag') {
           const lat = o.side * (sm.w / 2 - o.len / 2 + 0.5)
           const p = river.point(s, lat, 0.1)
@@ -106,6 +205,7 @@ export class Obstacles {
 
   resetCoins() {
     for (const c of this.coins) { c.taken = false; c.pulled = false; c.pos.copy(c.home) }
+    for (const c of this.crocs) { c.alive = true; c.dive = 0; c.collider.setEnabled(true); c.mesh.visible = true }
   }
 
   /** Coins remain where they are but may be pulled by a magnet. */
@@ -121,6 +221,49 @@ export class Obstacles {
       l.mesh.position.copy(p)
       l.mesh.quaternion.copy(this.tmpQ)
     }
+    const up = new THREE.Vector3(0, 1, 0)
+    for (const c of this.crocs) {
+      const sm = this.river.sample(c.s)
+      const f = Math.sin(t * c.speed + c.phase)
+      const lat = (c.lat + f * c.amp) * (sm.w / 2 - 1.5)
+      const vel = Math.cos(t * c.speed + c.phase)
+      const p = this.river.point(c.s, Math.max(-sm.w / 2 + 2, Math.min(sm.w / 2 - 2, lat)), 0.08 - c.dive * 2)
+      // face the direction it swims (across the river), snapping when it turns
+      const target = -sm.th + (vel >= 0 ? 0 : Math.PI)
+      let d = target - c.yaw
+      while (d > Math.PI) d -= Math.PI * 2
+      while (d < -Math.PI) d += Math.PI * 2
+      c.yaw += d * 0.08
+      this.tmpQ.setFromAxisAngle(up, c.yaw)
+      if (!c.alive && c.dive < 1) c.dive = Math.min(1, c.dive + 0.02)
+      if (c.dive >= 1) c.mesh.visible = false
+      c.body.setNextKinematicTranslation({ x: p.x, y: p.y, z: p.z })
+      c.body.setNextKinematicRotation({ x: this.tmpQ.x, y: this.tmpQ.y, z: this.tmpQ.z, w: this.tmpQ.w })
+      c.mesh.position.copy(p).add(new THREE.Vector3(0, Math.sin(t * 3 + c.phase) * 0.05, 0))
+      c.mesh.quaternion.copy(this.tmpQ)
+    }
+    for (const w of this.swings) {
+      const sm = this.river.sample(w.s)
+      const a = Math.sin(t * w.speed + w.phase) * w.amp
+      const pivot = this.river.point(w.s, 0, w.len + 0.8)
+      const right = new THREE.Vector3(Math.cos(sm.th), 0, Math.sin(sm.th))
+      const tan = this.river.tangent(w.s)
+      const p = pivot.clone().addScaledVector(right, Math.sin(a) * w.len).add(new THREE.Vector3(0, -Math.cos(a) * w.len, 0))
+      // log lies along the flow, tilted with the swing
+      const q = new THREE.Quaternion().setFromAxisAngle(up, -sm.th).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a))
+      w.mesh.position.copy(p)
+      w.mesh.quaternion.copy(q)
+      const qc = q.clone().multiply(new THREE.Quaternion(quatX90().x, quatX90().y, quatX90().z, quatX90().w))
+      w.body.setNextKinematicTranslation({ x: p.x, y: p.y, z: p.z })
+      w.body.setNextKinematicRotation({ x: qc.x, y: qc.y, z: qc.z, w: qc.w })
+      const arr = w.rope.geometry.getAttribute('position') as THREE.BufferAttribute
+      const e1 = p.clone().addScaledVector(tan, 2), e2 = p.clone().addScaledVector(tan, -2)
+      const p1 = pivot.clone().addScaledVector(tan, 2), p2 = pivot.clone().addScaledVector(tan, -2)
+      arr.setXYZ(0, p1.x, p1.y, p1.z); arr.setXYZ(1, e1.x, e1.y, e1.z)
+      arr.setXYZ(2, p2.x, p2.y, p2.z); arr.setXYZ(3, e2.x, e2.y, e2.z)
+      arr.needsUpdate = true
+    }
+    this.whirlMat.uniforms.uTime.value = t
     const s = new THREE.Vector3()
     this.tmpQ.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t * 3)
     this.coins.forEach((c, i) => {
@@ -130,6 +273,11 @@ export class Obstacles {
     })
     this.coinMesh.instanceMatrix.needsUpdate = true
   }
+}
+
+function quatX90() {
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2)
+  return { x: q.x, y: q.y, z: q.z, w: q.w }
 }
 
 function quatZ90() {

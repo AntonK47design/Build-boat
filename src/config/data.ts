@@ -4,6 +4,7 @@
 export type BlockId =
   | 'wood' | 'plank' | 'foam' | 'stone' | 'rubber'
   | 'seat' | 'rudder' | 'motor' | 'rocket' | 'balloon' | 'magnet'
+  | 'metal' | 'cannon'
 
 export type UnlockReq =
   | { kind: 'start' }
@@ -39,10 +40,15 @@ export const BLOCKS: Record<BlockId, BlockDef> = {
   motor:   { id: 'motor',   kind: 'part', hp: 50, weight: 6, buoyancy: 6, height: 1, price: 40, unlockPrice: 150, maxPerBoat: 4, unlock: { kind: 'section', world: 1, section: 4 }, rotatable: true, color: 0xe5533d },
   rocket:  { id: 'rocket',  kind: 'part', hp: 30, weight: 3, buoyancy: 4, height: 1, price: 35, unlockPrice: 250, maxPerBoat: 4, unlock: { kind: 'section', world: 1, section: 7 }, rotatable: true, color: 0xf2b134 },
   balloon: { id: 'balloon', kind: 'part', hp: 10, weight: 1, buoyancy: 4, height: 1, price: 30, unlockPrice: 300, maxPerBoat: 6, unlock: { kind: 'harbor', world: 1 }, rotatable: false, color: 0xff6fa8 },
+  metal:   { id: 'metal',   kind: 'material', hp: 120, weight: 7, buoyancy: 10, height: 1, price: 25, unlockPrice: 0, maxPerBoat: Infinity, unlock: { kind: 'harbor', world: 1 }, rotatable: false, color: 0xa9b4c2 },
+  cannon:  { id: 'cannon',  kind: 'part', hp: 60, weight: 8, buoyancy: 6, height: 1, price: 50, unlockPrice: 800, maxPerBoat: 4, unlock: { kind: 'harbor', world: 1 }, rotatable: true, color: 0x3d4450 },
   magnet:  { id: 'magnet',  kind: 'part', hp: 40, weight: 4, buoyancy: 5, height: 1, price: 60, unlockPrice: 350, maxPerBoat: 2, unlock: { kind: 'section', world: 1, section: 9 }, rotatable: false, color: 0xd23b3b },
 }
 
-export const BLOCK_ORDER: BlockId[] = ['wood', 'plank', 'foam', 'stone', 'rubber', 'seat', 'rudder', 'motor', 'rocket', 'balloon', 'magnet']
+/** Index order is stored in blueprints: only ever append. */
+export const BLOCK_ORDER: BlockId[] = ['wood', 'plank', 'foam', 'stone', 'rubber', 'seat', 'rudder', 'motor', 'rocket', 'balloon', 'magnet', 'metal', 'cannon']
+/** Order shown in shop and block bar. */
+export const BLOCK_DISPLAY: BlockId[] = ['wood', 'plank', 'foam', 'stone', 'rubber', 'metal', 'seat', 'rudder', 'motor', 'rocket', 'balloon', 'magnet', 'cannon']
 
 /** Extra upward force per balloon (independent of water). */
 export const BALLOON_LIFT = 6
@@ -51,6 +57,10 @@ export const ROCKET_CHARGES = 3
 export const MOTOR_THRUST = 110 // force units per motor
 export const ROCKET_FORCE = 22 // acceleration (m/s²) for the whole boat while boosting
 export const ROCKET_DURATION = 1.1
+export const CANNON_RANGE = 24
+export const CANNON_COOLDOWN = 1.4
+/** Extra fixed damage when a crocodile rams a block. */
+export const CROC_DAMAGE = 18
 
 // 12 free colours; index 0 = "material default"
 export const COLORS: number[] = [
@@ -59,7 +69,7 @@ export const COLORS: number[] = [
 ]
 
 // ---------------------------------------------------------------- Passengers
-export type AnimalId = 'penguin' | 'cat'
+export type AnimalId = 'penguin' | 'cat' | 'frog'
 export interface AnimalDef {
   id: AnimalId
   arrivalBonus: number
@@ -70,9 +80,10 @@ export interface AnimalDef {
 }
 export const ANIMALS: Record<AnimalId, AnimalDef> = {
   penguin: { id: 'penguin', arrivalBonus: 15, weight: 2, tiltLimitDeg: 35, unlock: start, color: 0x2b2f3a },
+  frog:    { id: 'frog',    arrivalBonus: 20, weight: 2, tiltLimitDeg: 35, unlock: { kind: 'harbor', world: 2 }, color: 0x6cc551 },
   cat:     { id: 'cat',     arrivalBonus: 20, weight: 2, tiltLimitDeg: 45, unlock: { kind: 'harbor', world: 1 }, color: 0xf0a04b },
 }
-export const ANIMAL_ORDER: AnimalId[] = ['penguin', 'cat']
+export const ANIMAL_ORDER: AnimalId[] = ['penguin', 'cat', 'frog']
 export const DECK_BONUS = 1.5
 export const MAX_DECK_ANIMALS = 4
 export const HARD_HIT_SPEED = 6 // m/s – free-standing animals fall off

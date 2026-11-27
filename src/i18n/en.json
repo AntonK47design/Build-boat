@@ -140,5 +140,13 @@
   "tut_place": "Tap a block face to add a block ({n} left)",
   "tut_go": "Your raft is ready!",
   "best": "Best: {s}",
-  "progress": "Section {n}/10"
+  "progress": "Section {n}/10",
+  "world_n": "World {n}",
+  "world_go": "Sail to world {n}",
+  "b_metal": "Metal",
+  "d_metal": "Tough and heavy.",
+  "b_cannon": "Cannon",
+  "d_cannon": "Fires at crocodiles ahead automatically.",
+  "a_frog": "Frog",
+  "ad_frog": "Jumps back onto the boat once per ride."
 }

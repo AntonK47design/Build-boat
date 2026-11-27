@@ -50,6 +50,7 @@ export function blockIcon(color: number, kind: string) {
     motor: `<rect x="4" y="5" width="14" height="11" rx="3" fill="${c}"/><path d="M11 16v4M7 20h8" stroke="#5b6270" stroke-width="2.4" stroke-linecap="round"/>`,
     rocket: `<path d="M12 2.5c3.5 2.5 5 6.5 4.2 11.5H7.8C7 9 8.5 5 12 2.5z" fill="${c}"/><path d="M10 15l2 5 2-5z" fill="#e5533d"/>`,
     balloon: `<ellipse cx="12" cy="9" rx="6" ry="7" fill="${c}"/><path d="M12 16v6" stroke="#666" stroke-width="1.4"/>`,
+    cannon: `<rect x="3" y="15" width="14" height="5" rx="1.5" fill="#8a5a2b"/><path d="M5 15l12-7 2 3.5-11 6z" fill="${c}"/><circle cx="8" cy="20" r="2.4" fill="#6b4423"/>`,
     magnet: `<path d="M6 4v8a6 6 0 0012 0V4h-4v8a2 2 0 01-4 0V4z" fill="${c}"/><rect x="6" y="3" width="4" height="3" fill="#ddd"/><rect x="14" y="3" width="4" height="3" fill="#ddd"/>`,
   }
   const body = shapes[kind] ?? `<rect x="3.5" y="3.5" width="17" height="17" rx="${kind === 'foam' || kind === 'rubber' ? 6 : 3}" fill="${c}" stroke="#0003" stroke-width="1.5"/>`

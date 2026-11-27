@@ -4,10 +4,10 @@ import { BoatVisual, initModels, makeAnimal, blockGeo, blockMat, blockColor } fr
 import { FIXED_DT, Physics, RAPIER } from '../sim/physics'
 import { Boat } from '../sim/boat'
 import { River } from '../world/river'
-import { Obstacles } from '../world/obstacles'
-import { WORLD1 } from '../world/level'
+import { Obstacles, type Croc } from '../world/obstacles'
+import { WORLDS } from '../world/level'
 import {
-  ANIMALS, BLOCKS, DECK_BONUS, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
+  ANIMALS, BLOCKS, CANNON_COOLDOWN, CANNON_RANGE, DECK_BONUS, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
   WORLD_FACTOR, magnetRange, sectionGold, type AnimalId, type BlockId,
 } from '../config/data'
 import { blockBudget, canUse, ensureInventoryCovers, owned, persist, plateDims, type SaveData } from './save'
@@ -38,7 +38,8 @@ export interface RideResult {
 }
 
 interface Debris { body: RAPIER.RigidBody; mesh: THREE.Mesh; life: number; def: (typeof BLOCKS)[BlockId] }
-interface Swimmer { mesh: THREE.Mesh; vel: THREE.Vector3; life: number; target: THREE.Vector3; phase: number }
+interface Swimmer { mesh: THREE.Mesh; vel: THREE.Vector3; life: number; target: THREE.Vector3; phase: number; rejoin: number; t: number }
+interface Shot { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; croc: Croc }
 
 interface Ride {
   boat: Boat
@@ -60,6 +61,8 @@ interface Ride {
   hits: { block: number; t: number }[]
   shake: number
   startedAt: number
+  frogJumped: Set<number>
+  cannonCd: number
 }
 
 export class Game {
@@ -103,9 +106,10 @@ export class Game {
 
   constructor(canvas: HTMLCanvasElement, public save: SaveData) {
     initModels()
-    const pal = WORLD1.palette
+    if (!WORLDS[save.world - 1]) save.world = 1
+    const pal = WORLDS[save.world - 1].palette
     this.stage = new Stage(canvas, pal.sky, pal.fog)
-    this.river = new River(WORLD1)
+    this.river = new River(WORLDS[save.world - 1])
     this.particles = new Particles(this.stage.scene)
     ensureInventoryCovers(save)
     this.passengers = { ...save.lastPassengers }
@@ -113,13 +117,7 @@ export class Game {
 
   async init(ui: UI) {
     this.ui = ui
-    this.phys = new Physics()
-    this.river.buildColliders(this.phys)
-    const r = this.river.buildMeshes(this.stage.scene)
-    this.waterMat = r.water
-    this.fallsMat = r.falls
-    this.riverGroup = r.group
-    this.obstacles = new Obstacles(this.river, this.phys, this.stage.scene)
+    this.buildWorld()
     this.makeChest()
     this.stage.setMode(this.save.settings.graphics)
     this.bindInput()
@@ -128,6 +126,46 @@ export class Game {
     this.snapCamera()
     this.stage.render()
     requestAnimationFrame(() => this.loop())
+  }
+
+  get world() { return this.river.spec.id }
+  get wf() { return WORLD_FACTOR[this.world - 1] }
+
+  private buildWorld() {
+    this.phys = new Physics()
+    this.river.buildColliders(this.phys)
+    const r = this.river.buildMeshes(this.stage.scene)
+    this.waterMat = r.water
+    this.fallsMat = r.falls
+    this.riverGroup = r.group
+    this.obstacles = new Obstacles(this.river, this.phys, this.stage.scene)
+    const pal = this.river.spec.palette
+    this.stage.scene.background = new THREE.Color(pal.sky)
+    ;(this.stage.scene.fog as THREE.Fog).color.set(pal.fog)
+  }
+
+  /** Switch the river; only from the dock or harbor. */
+  setWorld(id: number) {
+    if (!WORLDS[id - 1] || id === this.world) return
+    this.clearRide()
+    const dispose = (o: THREE.Object3D) => o.traverse((c) => {
+      const m = c as THREE.Mesh
+      m.geometry?.dispose()
+      const mat = m.material as THREE.Material | THREE.Material[] | undefined
+      if (Array.isArray(mat)) mat.forEach((x) => x.dispose()); else mat?.dispose()
+    })
+    this.stage.scene.remove(this.riverGroup, this.obstacles.group)
+    dispose(this.riverGroup)
+    dispose(this.obstacles.group)
+    this.phys.world.free()
+    this.river = new River(WORLDS[id - 1])
+    this.buildWorld()
+    this.save.world = id
+    persist(this.save)
+  }
+
+  isWorldOpen(id: number) {
+    return !!WORLDS[id - 1] && (id === 1 || this.save.harborReached.includes(id - 1))
   }
 
   // ================================================================ modes
@@ -257,8 +295,8 @@ export class Game {
     this.obstacles.resetCoins()
     this.startRideInternal(cloneBp(this.save.boat), animals, true)
     const st = stats(this.save.boat)
-    platform.track('run_start', { world: 1, blocks: st.blocks, passengers: animals.length })
-    platform.message('level_started', 1)
+    platform.track('run_start', { world: this.world, blocks: st.blocks, passengers: animals.length })
+    platform.message('level_started', this.world)
     audio.music('ride_1')
     this.ui.show('ride')
   }
@@ -297,7 +335,7 @@ export class Game {
     this.ride = {
       boat, visual, riderMeshes, time: 0, section: 0, goldSections: 0, goldAnimals: 0, goldCoins: 0, coins: 0,
       checkpointS: s, sinkT: 0, stuckT: 0, stuckRef: s, repaired: this.ride?.repaired ?? false, ended: false,
-      animals, hits: [], shake: 0, startedAt: performance.now(),
+      animals, hits: [], shake: 0, startedAt: performance.now(), frogJumped: new Set(), cannonCd: 0,
     }
     this.acc = 0
   }
@@ -312,6 +350,8 @@ export class Game {
     this.debris = []
     for (const s of this.swimmers) s.mesh.removeFromParent()
     this.swimmers = []
+    for (const s of this.shots) s.mesh.removeFromParent()
+    this.shots = []
   }
 
   // ================================================================ ride events
@@ -368,7 +408,10 @@ export class Game {
     const sm = this.river.sample(proj.s)
     const target = this.river.point(proj.s + 4, side * (sm.w / 2 + 1), 0.3)
     const lv = ride.boat.body.linvel()
-    this.swimmers.push({ mesh: m, vel: new THREE.Vector3(lv.x * 0.6 + side * 2, 4, lv.z * 0.6), life: 4, target, phase: 0 })
+    const rider = ride.boat.riders[ri]
+    const canJump = rider.animal === 'frog' && !ride.frogJumped.has(ri)
+    if (canJump) ride.frogJumped.add(ri)
+    this.swimmers.push({ mesh: m, vel: new THREE.Vector3(lv.x * 0.6 + side * 2, 4, lv.z * 0.6), life: canJump ? 6 : 4, target, phase: 0, rejoin: canJump ? ri : -1, t: 0 })
     audio.play('animal_fall')
     this.ui.flashAnimals()
   }
@@ -455,6 +498,13 @@ export class Game {
         })
       }
       const speed = b.impact(bi, ov, normal, tag.kind === 'bank' ? 0.5 : 1)
+      if (tag.kind === 'obstacle' && tag.damage) {
+        // crocodiles bite: fixed extra damage, always a hard hit
+        b.damage(bi, tag.damage * (b.blocks[bi].def.id === 'rubber' ? 0.5 : 1))
+        b.checkRiders(true)
+        ride.shake = Math.min(0.6, ride.shake + 0.4)
+        vibrate(80, this.save.settings.vibration)
+      }
       if (speed > HARD_HIT_SPEED) {
         b.checkRiders(true)
         ride.shake = Math.min(0.6, ride.shake + 0.35)
@@ -509,6 +559,34 @@ export class Game {
           s.phase = 1
           this.particles.emit(p.clone(), 8, 0xffffff, { speed: 3, up: 3, size: 0.18 })
           s.mesh.rotation.x = 0
+        }
+      } else if (s.rejoin >= 0 && this.ride) {
+        // frog: one big leap back onto the boat
+        s.t += dt
+        const boat = this.ride.boat
+        const r = boat.riders[s.rejoin]
+        const b = boat.blocks[r.block]
+        if (s.t > 0.7 && b.alive) {
+          const dest = boat.worldOf(b.local.clone().add(new THREE.Vector3(0, 0.6, 0)))
+          const k = Math.min(1, (s.t - 0.7) / 0.6)
+          p.lerp(dest, k * 0.35 + 0.05)
+          p.y += Math.sin(k * Math.PI) * 0.4
+          if (k >= 1 || p.distanceTo(dest) < 0.4) {
+            boat.reboard(s.rejoin)
+            const m = this.ride.riderMeshes[s.rejoin]
+            m.removeFromParent()
+            m.position.copy(b.local)
+            m.position.y += r.seated ? -0.08 : b.def.height / 2
+            m.rotation.set(0, 0, 0)
+            m.scale.setScalar(1.25)
+            this.ride.visual.group.add(m)
+            this.particles.emit(dest, 8, [0x6cc551, 0xffffff], { speed: 3, up: 2, size: 0.15 })
+            this.swimmers.splice(i, 1)
+            continue
+          }
+        } else {
+          p.y = lvl - 0.25 + Math.sin(this.time * 9) * 0.06
+          if (!b.alive) s.rejoin = -1
         }
       } else {
         // paddle happily to the shore
@@ -569,20 +647,21 @@ export class Game {
       return
     }
     boat.checkRiders(false)
+    this.updateCannons(dt)
     // checkpoints
     const starts = this.river.sectionStarts
     while (ride.section < starts.length && boat.s >= starts[ride.section]) {
       ride.section++
-      const wf = WORLD_FACTOR[0]
+      const wf = this.wf
       ride.goldSections += sectionGold(ride.section) * wf
       const aboard = boat.riders.filter((r) => r.aboard)
       for (const r of aboard) ride.goldAnimals += GOLD_PER_ANIMAL_CHECKPOINT * wf * (r.seated ? 1 : DECK_BONUS)
       ride.checkpointS = starts[ride.section - 1] + 2
-      platform.track('section_reached', { world: 1, section: ride.section })
+      platform.track('section_reached', { world: this.world, section: ride.section })
       audio.play('checkpoint')
       this.particles.emit(this.river.point(starts[ride.section - 1], 0, 4.5), 30, [0xffd34d, 0xe5533d, 0x47b6e6, 0x6cc551], { speed: 8, up: 3, size: 0.22, life: 1.4 })
       this.ui.toastGold(sectionGold(ride.section) * wf + aboard.length * GOLD_PER_ANIMAL_CHECKPOINT * wf)
-      if (ride.section > (this.save.bestSection[1] ?? 0)) this.ui.toast(this.ui.sectionReachedText(ride.section))
+      if (ride.section > (this.save.bestSection[this.world] ?? 0)) this.ui.toast(this.ui.sectionReachedText(ride.section))
     }
     // coins & magnet
     this.collectCoins(dt)
@@ -599,6 +678,50 @@ export class Game {
     }
     this.stage.follow(this.ride!.visual.group.position)
     this.ui.updateRideHud()
+  }
+
+  private shots: Shot[] = []
+
+  private updateCannons(dt: number) {
+    const ride = this.ride!
+    const boat = ride.boat
+    ride.cannonCd -= dt
+    const cannons = boat.blocks.filter((b) => b.alive && b.def.id === 'cannon')
+    if (cannons.length && ride.cannonCd <= 0) {
+      const center = ride.visual.group.position
+      const target = this.obstacles.crocs.find((c) => {
+        if (!c.alive || this.shots.some((s) => s.croc === c)) return false
+        const ds = c.s - boat.s
+        return ds > 2 && ds < CANNON_RANGE && c.mesh.position.distanceTo(center) < CANNON_RANGE
+      })
+      if (target) {
+        const cb = cannons[Math.floor(Math.random() * cannons.length)]
+        const from = boat.worldOf(cb.local.clone().add(new THREE.Vector3(0, 0.3, -0.6)))
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), new THREE.MeshLambertMaterial({ color: 0x222831 }))
+        mesh.position.copy(from)
+        this.stage.scene.add(mesh)
+        this.shots.push({ mesh, from, to: target.mesh.position.clone(), t: 0, croc: target })
+        this.particles.emit(from, 8, [0xdddddd, 0xffb02e], { speed: 2, up: 1.5, size: 0.2, life: 0.5, gravity: -1 })
+        audio.play('hit_metal')
+        ride.cannonCd = CANNON_COOLDOWN / cannons.length
+      }
+    }
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i]
+      s.t += dt / 0.45
+      s.to.copy(s.croc.mesh.position)
+      s.mesh.position.lerpVectors(s.from, s.to, Math.min(1, s.t))
+      s.mesh.position.y += Math.sin(Math.min(1, s.t) * Math.PI) * 2
+      if (s.t >= 1) {
+        s.croc.alive = false
+        s.croc.collider.setEnabled(false)
+        this.particles.emit(s.to.clone().add(new THREE.Vector3(0, 0.5, 0)), 16, [0xffffff, 0xbfefff, 0x4d7a2a], { speed: 5, up: 5, size: 0.25 })
+        audio.play('splash')
+        s.mesh.removeFromParent()
+        s.mesh.geometry.dispose()
+        this.shots.splice(i, 1)
+      }
+    }
   }
 
   private collectCoins(dt: number) {
@@ -624,7 +747,7 @@ export class Game {
       if (hit) {
         c.taken = true
         ride.coins++
-        ride.goldCoins += c.value * WORLD_FACTOR[0]
+        ride.goldCoins += c.value * this.wf
         audio.play('coin', 0.6)
         this.particles.emit(c.pos.clone(), 5, [0xffd34d, 0xfff1a0], { speed: 2, up: 2, size: 0.12, life: 0.5 })
       }
@@ -637,8 +760,8 @@ export class Game {
     ride.ended = true
     const aboard = ride.boat.riders.filter((r) => r.aboard)
     let arrival = 0
-    if (reason === 'finish') for (const r of aboard) arrival += ANIMALS[r.animal].arrivalBonus * (r.seated ? 1 : DECK_BONUS) * WORLD_FACTOR[0]
-    const prevBest = this.save.bestSection[1] ?? 0
+    if (reason === 'finish') for (const r of aboard) arrival += ANIMALS[r.animal].arrivalBonus * (r.seated ? 1 : DECK_BONUS) * this.wf
+    const prevBest = this.save.bestSection[this.world] ?? 0
     const reached = reason === 'finish' ? 10 : ride.section
     const res: RideResult = {
       reason,
@@ -658,7 +781,7 @@ export class Game {
     res.total = res.sectionGold + res.animalGold + res.coinGold + res.arrivalGold
     this.result = res
     this.mode = 'result'
-    platform.message(reason === 'finish' ? 'level_completed' : 'level_failed', 1)
+    platform.message(reason === 'finish' ? 'level_completed' : 'level_failed', this.world)
     if (reason === 'finish') {
       audio.music('victory')
       this.particles.emit(ride.visual.group.position.clone().add(new THREE.Vector3(0, 3, 0)), 80, [0xffd34d, 0xe5533d, 0x47b6e6, 0x6cc551, 0xff6fa8], { speed: 10, up: 7, size: 0.25, life: 2 })
@@ -674,14 +797,14 @@ export class Game {
     s.gold += res.total * (res.doubled ? 2 : 1)
     s.rides++
     s.rescued += res.rescued
-    if (res.section > (s.bestSection[1] ?? 0)) s.bestSection[1] = res.section
-    const firstHarbor = res.reason === 'finish' && !s.harborReached.includes(1)
+    if (res.section > (s.bestSection[this.world] ?? 0)) s.bestSection[this.world] = res.section
+    const firstHarbor = res.reason === 'finish' && !s.harborReached.includes(this.world)
     if (res.reason === 'finish') {
       if (firstHarbor) {
-        s.harborReached.push(1)
-        platform.track('world_unlocked', { world: 2 })
+        s.harborReached.push(this.world)
+        platform.track('world_unlocked', { world: this.world + 1 })
       }
-      if (!s.bestTime[1] || res.time < s.bestTime[1]) s.bestTime[1] = res.time
+      if (!s.bestTime[this.world] || res.time < s.bestTime[this.world]) s.bestTime[this.world] = res.time
     }
     platform.track('run_end', {
       reason: res.reason, world: 1, section: res.section, passengers_saved: res.rescued,
@@ -726,7 +849,7 @@ export class Game {
   }
 
   openChest(): Find {
-    const f = harborChest(this.save, 1)
+    const f = harborChest(this.save, this.world)
     applyFind(this.save, f)
     this.lastFind = f
     if (this.chest) this.chest.userData.opening = true
@@ -744,9 +867,10 @@ export class Game {
     return f
   }
 
-  leaveHarbor() {
+  leaveHarbor(nextWorld?: number) {
     if (this.chest) this.chest.visible = false
     platform.interstitial('world_change')
+    if (nextWorld && this.isWorldOpen(nextWorld)) this.setWorld(nextWorld)
     this.enterDock()
   }
 

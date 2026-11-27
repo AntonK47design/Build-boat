@@ -140,5 +140,13 @@
   "tut_place": "Tippe auf eine Blockfläche ({n} übrig)",
   "tut_go": "Dein Floß ist bereit!",
   "best": "Bestwert: {s}",
-  "progress": "Abschnitt {n}/10"
+  "progress": "Abschnitt {n}/10",
+  "world_n": "Welt {n}",
+  "world_go": "Weiter zu Welt {n}",
+  "b_metal": "Metall",
+  "d_metal": "Robust und schwer.",
+  "b_cannon": "Kanone",
+  "d_cannon": "Schießt automatisch auf Krokodile voraus.",
+  "a_frog": "Frosch",
+  "ad_frog": "Springt einmal pro Fahrt aus dem Wasser zurück aufs Boot."
 }

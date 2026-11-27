@@ -24,6 +24,7 @@ export class River {
   readonly waterfalls: { s: number; drop: number }[] = []
   readonly samples: RiverSample[] = []
   readonly dockS = -14
+  readonly whirlpools: { s: number; lat: number; r: number; x: number; z: number; y: number }[] = []
 
   constructor(public spec: WorldSpec) {
     densify(spec)
@@ -92,6 +93,15 @@ export class River {
     // shift so that s = 0 is the origin
     const o = this.samples[Math.round(-this.sMin)]
     for (const sm of this.samples) { sm.x -= o.x; sm.z -= o.z }
+    spec.sections.forEach((sec, k) => {
+      for (const ob of sec.obstacles) {
+        if (ob.type !== 'whirl') continue
+        const s = this.sectionStarts[k] + ob.at
+        const lat = ob.lat * (this.sample(s).w / 2 - 1)
+        const p = this.point(s, lat)
+        this.whirlpools.push({ s, lat, r: ob.r, x: p.x, z: p.z, y: p.y })
+      }
+    })
   }
 
   sectionAt(s: number): number {
@@ -290,12 +300,14 @@ export class River {
   private trees() {
     const pal = this.spec.palette
     const r = rng(99)
-    const trunkG = new THREE.CylinderGeometry(0.25, 0.35, 1.6, 6)
-    trunkG.translate(0, 0.8, 0)
+    const jungle = this.spec.trees === 'jungle'
+    const trunkG = new THREE.CylinderGeometry(0.25, 0.35, jungle ? 4 : 1.6, 6)
+    trunkG.translate(0, jungle ? 2 : 0.8, 0)
     const crownG = new THREE.IcosahedronGeometry(1.5, 0)
-    crownG.translate(0, 2.6, 0)
+    if (jungle) crownG.scale(1.7, 0.75, 1.7)
+    crownG.translate(0, jungle ? 4.6 : 2.6, 0)
     const rockG = new THREE.DodecahedronGeometry(1, 0)
-    const count = Math.floor((this.sMax - this.sMin) / 4.5)
+    const count = Math.floor((this.sMax - this.sMin) / (jungle ? 3 : 4.5))
     const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({ color: 0x8a5a33, flatShading: true }), count)
     const crowns = new THREE.InstancedMesh(crownG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), count)
     const rocks = new THREE.InstancedMesh(rockG, new THREE.MeshLambertMaterial({ color: 0xb8b0a4, flatShading: true }), count)

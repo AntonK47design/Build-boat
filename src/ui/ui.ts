@@ -2,7 +2,7 @@ import { icon, blockIcon } from './icons'
 import { t, fmt, LANGUAGES, setLanguage, lang } from '../i18n'
 import type { Game } from '../core/game'
 import {
-  ANIMALS, ANIMAL_ORDER, BLOCKS, BLOCK_ORDER, CAPTAIN_CRATE_COOLDOWN_MS, COLORS, SHIPYARD_SIZES, UPGRADES, budgetForLevel, hullMultiplier, magnetRange,
+  ANIMALS, ANIMAL_ORDER, BLOCKS, BLOCK_ORDER, BLOCK_DISPLAY, CAPTAIN_CRATE_COOLDOWN_MS, COLORS, SHIPYARD_SIZES, UPGRADES, budgetForLevel, hullMultiplier, magnetRange,
   type AnimalId, type BlockId,
 } from '../config/data'
 import { blockBudget, canUse, isAvailable, owned, persist, plateDims } from '../core/save'
@@ -13,9 +13,9 @@ import { platform } from '../platform/bridge'
 import { audio } from '../audio/audio'
 
 type Screen = 'dock' | 'build' | 'board' | 'ride' | 'test' | 'result' | 'harbor'
-type ModalKind = 'shop' | 'settings' | 'animals' | 'pause' | 'templates' | 'colors' | null
+type ModalKind = 'shop' | 'settings' | 'animals' | 'pause' | 'templates' | 'colors' | 'worlds' | null
 
-const animalColor: Record<AnimalId, string> = { penguin: '#2b2f3a', cat: '#f0a04b' }
+const animalColor: Record<AnimalId, string> = { penguin: '#2b2f3a', cat: '#f0a04b', frog: '#5aa840' }
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0')
 
 export class UI {
@@ -72,7 +72,8 @@ export class UI {
         ${this.topbar()}
         <div class="title-logo">${t('title')}</div>
         <div class="dock">
-          ${(s.bestSection[1] ?? 0) > 0 ? `<div class="best">${t('best', { s: t('progress', { n: s.bestSection[1] }) })}</div>` : ''}
+          <div class="row"><button class="chip worldchip" data-a="worlds" id="btn-worlds">${icon('map')} ${t('world_n', { n: this.game.world })} · ${t('world_' + this.game.world)}</button></div>
+          ${(s.bestSection[this.game.world] ?? 0) > 0 ? `<div class="best">${t('best', { s: t('progress', { n: s.bestSection[this.game.world] }) })}</div>` : ''}
           <button class="primary big" data-a="go" id="btn-go">${icon('play')} ${t('go')}</button>
           <div class="row">
             <button data-a="build" id="btn-build">${icon('hammer')}${t('build')}</button>
@@ -128,7 +129,7 @@ export class UI {
   // ---------------------------------------------------------------- build
   private buildHtml() {
     const ed = this.game.editor!
-    const items = BLOCK_ORDER.filter((id) => canUse(this.s, id)).map((id) => `
+    const items = BLOCK_DISPLAY.filter((id) => canUse(this.s, id)).map((id) => `
       <button data-a="sel" data-v="${id}" class="${ed.selected === id ? 'sel' : ''}" id="bb-${id}" title="${t('b_' + id)}">
         <span class="cnt" id="cnt-${id}">0</span>${blockIcon(BLOCKS[id].color, id)}<span>${t('b_' + id)}</span></button>`).join('')
     return `
@@ -340,7 +341,9 @@ export class UI {
   // ---------------------------------------------------------------- harbor
   private harborHtml() {
     const f = this.harborFind
-    const worlds = [1, 2, 3, 4, 5].map((w) => `<div class="w ${this.s.harborReached.includes(w) ? 'done' : 'next'}"><div class="num">${w}</div>${t('world_' + w)}${w > 1 ? `<div>${t('coming_soon')}</div>` : `<div>${icon('check')}</div>`}</div>`).join('')
+    const worlds = this.worldMap()
+    const next = this.game.world + 1
+    const nextOpen = this.game.isWorldOpen(next)
     return `<div class="backdrop" style="background:transparent;align-items:flex-end"><div class="modal">
       <header><h2>${t('harbor_title')}</h2></header>
       <div class="body">
@@ -351,9 +354,27 @@ export class UI {
       <footer>
         ${!f ? `<button class="yellow big" data-a="open-chest">${icon('chest')} ${t('harbor_chest')}</button>` : ''}
         ${f && !this.harborBonus && platform.rewardedSupported ? `<button class="ad" data-a="ad-chest">${icon('ad')} ${t('ad_chest')}</button>` : ''}
-        ${f ? `<button class="primary" data-a="harbor-continue">${t('continue')}</button>` : ''}
+        ${f && nextOpen ? `<button class="primary" data-a="harbor-next" data-v="${next}">${icon('play')} ${t('world_go', { n: next })}</button>` : ''}
+        ${f ? `<button class="${nextOpen ? '' : 'primary'}" data-a="harbor-continue">${nextOpen ? t('quit_ride') : t('continue')}</button>` : ''}
       </footer>
     </div></div>`
+  }
+
+  /** Five worlds; open ones are buttons. */
+  private worldMap() {
+    return [1, 2, 3, 4, 5].map((w) => {
+      const open = this.game.isWorldOpen(w)
+      const exists = w <= 2
+      const cls = `w ${this.s.harborReached.includes(w) ? 'done' : ''} ${open ? '' : 'next'} ${w === this.game.world ? 'cur' : ''}`
+      const status = !exists ? t('coming_soon') : !open ? `${icon('lock')}` : this.s.harborReached.includes(w) ? icon('check') : ''
+      return `<${open ? 'button' : 'div'} class="${cls}" ${open ? `data-a="pick-world" data-v="${w}"` : ''}><div class="num">${w}</div>${t('world_' + w)}<div>${status}</div></${open ? 'button' : 'div'}>`
+    }).join('')
+  }
+
+  private worldsHtml() {
+    return `<div class="backdrop"><div class="modal">
+      <header><h2>${icon('map')} ${t('world_map')}</h2><button class="round" data-a="close">${icon('close')}</button></header>
+      <div class="body"><div class="worldmap">${this.worldMap()}</div></div></div></div>`
   }
 
   private findHtml(f: Find) {
@@ -375,6 +396,7 @@ export class UI {
     else if (kind === 'pause') html = this.pauseHtml()
     else if (kind === 'templates') html = this.templatesHtml()
     else if (kind === 'colors') html = this.colorsHtml()
+    else if (kind === 'worlds') html = this.worldsHtml()
     this.modalLayer.innerHTML = html
     this.updateHand()
   }
@@ -391,7 +413,7 @@ export class UI {
     let cards = ''
     if (tab === 'blocks' || tab === 'parts') {
       const kind = tab === 'blocks' ? 'material' : 'part'
-      cards = BLOCK_ORDER.filter((id) => BLOCKS[id].kind === kind).map((id) => {
+      cards = BLOCK_DISPLAY.filter((id) => BLOCKS[id].kind === kind).map((id) => {
         const d = BLOCKS[id]
         const avail = isAvailable(s, id)
         const unlocked = d.kind === 'material' || s.unlockedParts.includes(id)
@@ -444,7 +466,7 @@ export class UI {
   }
 
   private animalsHtml() {
-    const phase2 = ['frog', 'turtle', 'chicks', 'hamster']
+    const phase2 = ['turtle', 'chicks', 'hamster']
     const cards = ANIMAL_ORDER.map((a) => {
       const has = this.s.animals.includes(a)
       return `<div class="card ${has ? '' : 'locked'}">
@@ -510,6 +532,15 @@ export class UI {
         this.openModal('shop')
         break
       case 'animals': this.openModal('animals'); break
+      case 'worlds': this.openModal('worlds'); break
+      case 'pick-world': {
+        const w = Number(v)
+        if (this.screen === 'harbor') { g.leaveHarbor(w); break }
+        if (w !== g.world) g.setWorld(w)
+        g.enterDock()
+        break
+      }
+      case 'harbor-next': g.leaveHarbor(Number(v)); break
       case 'settings': this.openModal('settings'); break
       case 'close':
         if (this.modal === 'settings' && this.screen === 'ride') this.openModal('pause')

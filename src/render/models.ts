@@ -86,6 +86,15 @@ function blockGeometry(id: BlockId): THREE.BufferGeometry {
       box(0.26, 0.2, 0.26, -0.3, 0.2, 0, 0xeeeeee, 0.03),
       box(0.26, 0.2, 0.26, 0.3, 0.2, 0, 0xeeeeee, 0.03),
     ])
+    case 'metal': return box(0.98, 0.98, 0.98, 0, 0, 0, WHITE, 0.05)
+    case 'cannon': return mergeGeometries([
+      box(0.9, 0.3, 0.9, 0, -0.35, 0, 0x8a5a2b),
+      cyl(0.17, 0.24, 1.1, 10, WHITE, (g) => { g.rotateX(Math.PI / 2 - 0.15); g.translate(0, 0.12, -0.15) }),
+      cyl(0.22, 0.22, 0.12, 10, DARK, (g) => { g.rotateX(Math.PI / 2); g.translate(0, 0.2, -0.7) }),
+      paint(new THREE.SphereGeometry(0.22, 10, 8).translate(0, 0.1, 0.42), WHITE),
+      cyl(0.26, 0.26, 0.1, 12, 0x6b4423, (g) => { g.rotateZ(Math.PI / 2); g.translate(-0.4, -0.1, 0.05) }),
+      cyl(0.26, 0.26, 0.1, 12, 0x6b4423, (g) => { g.rotateZ(Math.PI / 2); g.translate(0.4, -0.1, 0.05) }),
+    ])
   }
 }
 
@@ -105,7 +114,7 @@ export function blockGeo(id: BlockId) {
 export function blockMat(id: BlockId) {
   let m = matCache.get(id)
   if (!m) {
-    const map = id === 'wood' || id === 'plank' ? tex.wood : id === 'stone' ? tex.stone : id === 'foam' ? tex.foam : id === 'rubber' ? tex.rubber : tex.plain
+    const map = id === 'wood' || id === 'plank' ? tex.wood : id === 'stone' ? tex.stone : id === 'foam' ? tex.foam : id === 'rubber' ? tex.rubber : id === 'metal' ? tex.metal : tex.plain
     m = new THREE.MeshLambertMaterial({ map, vertexColors: true })
     matCache.set(id, m)
   }
@@ -204,6 +213,21 @@ function sphere(r: number, x: number, y: number, z: number, col: number, sx = 1,
 }
 
 function animalGeometry(id: AnimalId) {
+  if (id === 'frog') {
+    return mergeGeometries([
+      sphere(0.3, 0, 0.2, 0.02, 0x6cc551, 1.1, 0.7, 1.1),
+      sphere(0.2, 0, 0.17, -0.06, 0xd8f0a8, 1.1, 0.6, 1.1),
+      sphere(0.11, -0.15, 0.42, -0.12, 0x6cc551),
+      sphere(0.11, 0.15, 0.42, -0.12, 0x6cc551),
+      sphere(0.08, -0.15, 0.46, -0.17, 0xffffff),
+      sphere(0.08, 0.15, 0.46, -0.17, 0xffffff),
+      sphere(0.04, -0.15, 0.47, -0.24, 0x111111),
+      sphere(0.04, 0.15, 0.47, -0.24, 0x111111),
+      sphere(0.1, -0.28, 0.06, 0.12, 0x5aa840, 1, 0.5, 1.6),
+      sphere(0.1, 0.28, 0.06, 0.12, 0x5aa840, 1, 0.5, 1.6),
+      sphere(0.05, 0, 0.25, -0.31, 0xe5533d, 2.2, 0.5, 0.5),
+    ])
+  }
   if (id === 'penguin') {
     return mergeGeometries([
       sphere(0.3, 0, 0.32, 0, 0x2b2f3a, 1, 1.25, 1),
