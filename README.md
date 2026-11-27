@@ -45,7 +45,7 @@ bundled locally) and `playgama-bridge-config.json` sit side by side.
 ## Not in this build
 - Audio files (the GDD forbids generated sound; see `CREDITS.md`).
 - Remote Config for prices (all values live in `src/config/data.ts`).
-- Rest of Phase 2 (worlds 4–5, Obsidian, Cage, Wings, golden hamster, leaderboards, chest luck upgrade, daily rewards, tasks, achievements, leaderboards) and Phase 3 (river race).
+- Rest of Phase 2 (worlds 4–5, Obsidian, Cage, Wings, golden hamster, leaderboards, chest luck upgrade, more languages) and Phase 3 (river race).
 
 ## Controls
 
