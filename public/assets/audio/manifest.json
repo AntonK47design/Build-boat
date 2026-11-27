@@ -1,1 +1,74 @@
-{}
+{
+  "place": [
+    "place_0",
+    "place_1",
+    "place_2"
+  ],
+  "remove": [
+    "remove_0"
+  ],
+  "hit_wood": [
+    "hit_wood_0",
+    "hit_wood_1",
+    "hit_wood_2"
+  ],
+  "hit_stone": [
+    "hit_stone_0",
+    "hit_stone_1",
+    "hit_stone_2"
+  ],
+  "hit_metal": [
+    "hit_metal_0",
+    "hit_metal_1",
+    "hit_metal_2"
+  ],
+  "splash": [
+    "splash_01",
+    "splash_03",
+    "splash_05"
+  ],
+  "waterfall": [
+    "waterfall_0"
+  ],
+  "coin": [
+    "coin_0",
+    "coin_1"
+  ],
+  "checkpoint": [
+    "checkpoint_0"
+  ],
+  "animal_fall": [
+    "animal_fall_0"
+  ],
+  "rocket": [
+    "rocket_0"
+  ],
+  "chest": [
+    "chest_0"
+  ],
+  "click": [
+    "click_0"
+  ],
+  "break": [
+    "break_0",
+    "break_1"
+  ],
+  "victory": [
+    "victory"
+  ],
+  "menu": [
+    "music_menu"
+  ],
+  "ride_1": [
+    "music_ride1"
+  ],
+  "ride_2": [
+    "music_ride2"
+  ],
+  "ride_3": [
+    "music_ride3"
+  ],
+  "ride_4": [
+    "music_ride4"
+  ]
+}

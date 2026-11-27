@@ -15,9 +15,16 @@ stone speckles, foam, rubber) are drawn at runtime on a canvas in
 Own SVG icon set in `src/ui/icons.ts`.
 
 ## Audio
-None yet. Add recorded `.ogg`/`.mp3` files to `public/assets/audio/`, list them in
-`public/assets/audio/manifest.json` (e.g. `{ "coin": "coin.ogg", "menu": "menu.mp3" }`)
-and record the source and license of every file here.
+All audio is CC0 (public domain). Files were converted to `.ogg` and `.mp3`
+in `public/assets/audio/` and are listed in `manifest.json`.
 
-| File | Source | License |
-| ---- | ------ | ------- |
+| Files | Source | Author | License |
+| ----- | ------ | ------ | ------- |
+| `place_*`, `remove_*`, `hit_wood_*`, `hit_stone_*`, `hit_metal_*`, `break_*` | [Impact Sounds](https://kenney.nl/assets/impact-sounds) | Kenney | CC0 |
+| `click_*`, `checkpoint_*` | [Interface Sounds](https://kenney.nl/assets/interface-sounds) | Kenney | CC0 |
+| `rocket_*` | [Digital Audio](https://kenney.nl/assets/digital-audio) | Kenney | CC0 |
+| `coin_*` | [RPG Audio](https://kenney.nl/assets/rpg-audio) | Kenney | CC0 |
+| `chest_0`, `victory` | [Music Jingles](https://kenney.nl/assets/music-jingles) | Kenney | CC0 |
+| `splash_*`, `waterfall_0`, `animal_fall_0` | [40 CC0 water / splash / slime SFX](https://opengameart.org/content/40-cc0-water-splash-slime-sfx) | rubberduck (OpenGameArt) | CC0 |
+| `music_ride1`, `music_ride2`, `music_ride4` | [Chiptune Adventures](https://opengameart.org/content/4-chiptunes-adventure) | Juhani Junkala | CC0 |
+| `music_menu`, `music_ride3` | [JRPG Music Pack #1 – Exploration](https://opengameart.org/content/jrpg-pack-1-exploration) | Juhani Junkala | CC0 |

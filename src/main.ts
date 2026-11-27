@@ -47,7 +47,8 @@ async function boot() {
     // returning players: show today's reward
     if (save.tutorial >= 4 && meta.dailyOk && meta.daily.claimable) ui.openModal('meta')
   })
-  ;(window as unknown as { game: unknown }).game = game
+  ;(window as unknown as { game: unknown; audio: unknown }).game = game
+  ;(window as unknown as { audio: unknown }).audio = audio
 }
 
 boot()

@@ -327,7 +327,7 @@ export class Game {
     if (st.blocks >= 100 && meta.unlock(this.save, 'boat_100')) this.ui.toastAchievement('boat_100')
     platform.track('run_start', { world: this.world, blocks: st.blocks, passengers: animals.length })
     platform.message('level_started', this.world)
-    audio.music('ride_1')
+    audio.music(`ride_${Math.min(4, this.world)}` as 'ride_1')
     this.ui.show('ride')
   }
 
@@ -341,7 +341,7 @@ export class Game {
       onDestroyed: (i, at) => this.onBlockDestroyed(i, at),
       onSplash: (at, v) => {
         this.particles.emit(at, 10, [0xffffff, 0xbfefff], { speed: 5, up: 4, size: 0.25 })
-        audio.play('splash', Math.min(1, v / 12))
+        audio.play(v > 8 ? 'waterfall' : 'splash', Math.min(1, v / 10))
       },
       onRiderLost: (ri) => this.onRiderLost(ri),
     })
