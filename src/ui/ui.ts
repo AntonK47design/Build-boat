@@ -273,7 +273,7 @@ export class UI {
       el.style.width = `${Math.max(0, Math.min(1, (s - a) / (b - a))) * 100}%`
     }
     const sec = document.getElementById('ride-sec')
-    if (sec) sec.textContent = t('progress', { n: Math.max(1, ride.section) })
+    if (sec) sec.textContent = `${t('progress', { n: Math.max(1, ride.section) })} · ${t(`sec_${this.game.world}_${Math.max(1, ride.section)}`)}`
     const g = document.getElementById('ride-gold')
     if (g) g.textContent = fmt(ride.goldSections + ride.goldAnimals + ride.goldCoins)
     const hp = document.getElementById('ride-hp')
@@ -313,7 +313,9 @@ export class UI {
     el.classList.add('flash')
   }
 
-  sectionReachedText(n: number) { return `${t('section', { n })} · ${t('new_record')}` }
+  sectionReachedText(_n: number) { return t('new_record') }
+  sectionNameText(world: number, n: number) { return `${t('section', { n })}: ${t(`sec_${world}_${n}`)}` }
+  slalomPerfectText(n: number) { return `${t('slalom_perfect')} +${n}` }
 
   // ---------------------------------------------------------------- result
   private resultHtml() {

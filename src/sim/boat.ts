@@ -273,7 +273,7 @@ export class Boat {
         const shove = (Math.sin(tt * 2.1 + this.s * 0.35) + 0.6 * Math.sin(tt * 3.7 + this.s * 0.9)) * sm.rapid * 3.2 * mass * dt
         this.body.applyImpulse({ x: right.x * shove, y: 0, z: right.z * shove }, true)
       }
-      if (this.current) {
+      if (this.current && !river.islands.some((is) => this.s > is.s0 && this.s < is.s1)) {
         const pull = -this.lat * 0.12 * mass * dt
         this.body.applyImpulse({ x: right.x * pull, y: 0, z: right.z * pull }, true)
       }

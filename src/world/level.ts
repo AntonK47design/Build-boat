@@ -27,6 +27,50 @@ export interface SectionSpec {
   waterfall?: { at: number; drop: number }
   obstacles: ObstacleSpec[]
   coins: CoinTrail[]
+  features?: FeatureSpec[]
+}
+
+/** Set pieces that give each section its own character. */
+export type FeatureSpec =
+  | { type: 'island'; at: number; len: number; width: number } // river splits into two lanes
+  | { type: 'slalom'; at: number; n: number; spacing: number; amp: number; gap: number } // buoy gates, bonus gold
+  | { type: 'bridge'; at: number }
+  | { type: 'canyon'; at: number; len: number } // tall cliff walls
+
+const island = (at: number, len = 20, width = 4.5): FeatureSpec => ({ type: 'island', at, len, width })
+const slalom = (at: number, n = 4, spacing = 9, amp = 0.4, gap = 6.5): FeatureSpec => ({ type: 'slalom', at, n, spacing, amp, gap })
+const bridge = (at: number): FeatureSpec => ({ type: 'bridge', at })
+const canyon = (at: number, len: number): FeatureSpec => ({ type: 'canyon', at, len })
+
+/** Per world: features by section index (0-based). */
+const FEATURE_PLAN: Record<number, Record<number, FeatureSpec[]>> = {
+  1: { 0: [slalom(28, 4)], 1: [island(24, 20)], 2: [bridge(8)], 5: [slalom(32, 3)], 6: [island(44, 18)], 7: [canyon(15, 30)], 8: [bridge(62)], 9: [canyon(8, 22), bridge(40)] },
+  2: { 0: [slalom(30, 3)], 1: [bridge(8)], 3: [island(10, 20)], 5: [slalom(34, 3, 8)], 6: [island(26, 18)], 7: [canyon(15, 30)], 9: [canyon(6, 20), bridge(32)] },
+  3: { 0: [slalom(26, 4)], 2: [bridge(36)], 3: [island(6, 20)], 5: [slalom(36, 3, 8)], 6: [island(28, 18)], 7: [canyon(15, 30)], 9: [canyon(6, 20)] },
+  4: { 0: [slalom(26, 3)], 2: [island(28, 20)], 4: [bridge(22)], 5: [slalom(24, 3, 8)], 7: [canyon(15, 30)], 8: [island(56, 16)], 9: [canyon(6, 20), bridge(48)] },
+}
+
+/** Attach features, widen the river around islands and clear their lanes. */
+function applyFeatures(spec: WorldSpec) {
+  const plan = FEATURE_PLAN[spec.id] ?? {}
+  spec.sections.forEach((sec, k) => {
+    sec.features = plan[k] ?? []
+    for (const f of sec.features) {
+      if (f.type === 'slalom') sec.obstacles = sec.obstacles.filter((o) => o.at < f.at - 3 || o.at > f.at + f.n * f.spacing + 1)
+      if (f.type !== 'island') continue
+      sec.narrows = [...(sec.narrows ?? []), { at: f.at - 8, len: f.len + 16, width: sec.width + f.width + 3 }]
+      sec.obstacles = sec.obstacles.filter((o) => o.at < f.at - 3 || o.at > f.at + f.len + 3)
+      sec.coins.push({ at: f.at + 2, len: f.len - 4, lat0: -0.62, lat1: -0.62, n: 6 })
+    }
+  })
+}
+
+/** River positions (within a section) where no random filler may go. */
+function featureBusy(sec: SectionSpec, at: number) {
+  return (sec.features ?? []).some((f) =>
+    f.type === 'island' ? at > f.at - 10 && at < f.at + f.len + 10
+      : f.type === 'slalom' ? at > f.at - 4 && at < f.at + f.n * f.spacing + 2
+        : false)
 }
 
 export interface WorldSpec {
@@ -371,9 +415,53 @@ function passable(obs: ObstacleSpec[], at: number, w: number) {
   return best >= 6.5
 }
 
+/** Conservative river width at a local position (narrows/islands, smoothed by ±7 m). */
+function widthAt(sec: SectionSpec, at: number) {
+  let w = sec.width
+  for (const n of sec.narrows ?? []) if (at > n.at - 7 && at < n.at + n.len + 7) w = Math.min(w, n.width)
+  return w
+}
+
+/** Remove static obstacles until a boat of 5 blocks always finds a 6.2 m gap. */
+function ensurePassable(sec: SectionSpec) {
+  const need = 6.2
+  for (let guard = 0; guard < 40; guard++) {
+    let fixed = true
+    for (let at = 0; at < sec.length && fixed; at += 0.5) {
+      const w = widthAt(sec, at)
+      const items: { o: ObstacleSpec; a: number; b: number }[] = []
+      for (const o of sec.obstacles) {
+        if (o.type === 'rock' || o.type === 'whirl') {
+          const r = o.type === 'whirl' ? o.r * 1.2 : o.r
+          if (Math.abs(o.at - at) > r) continue
+          const lat = o.lat * (w / 2 - 1)
+          items.push({ o, a: lat - r, b: lat + r })
+        } else if (o.type === 'snag' && Math.abs(o.at - at) < 0.8) {
+          const lat = o.side * (w / 2 - o.len / 2 + 0.5)
+          items.push({ o, a: lat - o.len / 2 - 0.5, b: lat + o.len / 2 + 0.5 })
+        }
+      }
+      for (const f of sec.features ?? []) if (f.type === 'island' && at > f.at && at < f.at + f.len) items.push({ o: null as unknown as ObstacleSpec, a: -f.width / 2, b: f.width / 2 })
+      if (!items.length) continue
+      items.sort((x, y) => x.a - y.a)
+      let edge = -w / 2, best = 0
+      for (const it of items) { best = Math.max(best, it.a - edge); edge = Math.max(edge, it.b) }
+      best = Math.max(best, w / 2 - edge)
+      if (best >= need) continue
+      // drop the removable obstacle closest to the middle
+      const removable = items.filter((it) => it.o).sort((x, y) => Math.abs((x.a + x.b) / 2) - Math.abs((y.a + y.b) / 2))
+      if (!removable.length) continue
+      sec.obstacles = sec.obstacles.filter((o) => o !== removable[0].o)
+      fixed = false
+    }
+    if (fixed) return
+  }
+}
+
 export function densify(spec: WorldSpec) {
   if ((spec as { _dense?: boolean })._dense) return
   ;(spec as { _dense?: boolean })._dense = true
+  applyFeatures(spec)
   let seed = 1234 + spec.id * 97
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 }
   spec.sections.forEach((sec, k) => {
@@ -382,6 +470,7 @@ export function densify(spec: WorldSpec) {
     const fall = sec.waterfall?.at
     for (let at = 7; at < sec.length - 4; at += step * (0.8 + rnd() * 0.4)) {
       if (taken.some((t) => Math.abs(t - at) < 4.5)) continue
+      if (featureBusy(sec, at)) continue
       if (fall !== undefined && Math.abs(fall - at) < 7) continue
       const w = (sec.narrows ?? []).find((n) => at >= n.at - 6 && at < n.at + n.len + 6)?.width ?? sec.width
       const r = rnd()
@@ -400,5 +489,6 @@ export function densify(spec: WorldSpec) {
       taken.push(at)
     }
     for (const o of sec.obstacles) if (o.type === 'log') o.speed *= 1.5
+    ensurePassable(sec)
   })
 }

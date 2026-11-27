@@ -5,6 +5,7 @@ import { FIXED_DT, Physics, RAPIER } from '../sim/physics'
 import { Boat } from '../sim/boat'
 import { River } from '../world/river'
 import { Obstacles, type Croc } from '../world/obstacles'
+import { Features } from '../world/features'
 import { WORLDS } from '../world/level'
 import {
   ANIMALS, BLOCKS, BURN_DPS, CAGE_SLOTS, CANNON_COOLDOWN, CANNON_RANGE, FIREBALL_DAMAGE, FIREPROOF, GEYSER_DPS, HEAT_RESISTANT, ICE_MELT_DPS, DECK_BONUS, GOLD_BLOCK_BONUS, GOLD_BLOCK_MAX, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
@@ -76,6 +77,7 @@ export class Game {
   phys!: Physics
   river: River
   obstacles!: Obstacles
+  features!: Features
   particles: Particles
   mode: Mode = 'dock'
   ui!: UI
@@ -145,6 +147,7 @@ export class Game {
     this.fallsMat = r.falls
     this.riverGroup = r.group
     this.obstacles = new Obstacles(this.river, this.phys, this.stage.scene)
+    this.features = new Features(this.river, this.phys, this.stage.scene)
     const pal = this.river.spec.palette
     this.stage.scene.background = new THREE.Color(pal.sky)
     ;(this.stage.scene.fog as THREE.Fog).color.set(pal.fog)
@@ -160,9 +163,10 @@ export class Game {
       const mat = m.material as THREE.Material | THREE.Material[] | undefined
       if (Array.isArray(mat)) mat.forEach((x) => x.dispose()); else mat?.dispose()
     })
-    this.stage.scene.remove(this.riverGroup, this.obstacles.group)
+    this.stage.scene.remove(this.riverGroup, this.obstacles.group, this.features.group)
     dispose(this.riverGroup)
     dispose(this.obstacles.group)
+    dispose(this.features.group)
     this.phys.world.free()
     this.river = new River(WORLDS[id - 1])
     this.buildWorld()
@@ -300,6 +304,7 @@ export class Game {
     const animals = this.passengerList()
     this.mode = 'ride'
     this.obstacles.resetCoins()
+    this.features.reset()
     this.startRideInternal(cloneBp(this.save.boat), animals, true)
     const st = stats(this.save.boat)
     if (st.blocks >= 100 && meta.unlock(this.save, 'boat_100')) this.ui.toastAchievement('boat_100')
@@ -444,6 +449,7 @@ export class Game {
     this.fallsMat.uniforms.uTime.value = this.time
     this.waterMat.uniforms.uDetail.value = this.stage.quality === 'low' ? 0.3 : 1
     this.obstacles.update(this.time)
+    this.features.update(this.time)
     this.riverGroup.traverse((o) => {
       if (o.userData.pulse) (o as THREE.Mesh).scale.setScalar(1 + Math.sin(this.time * 5) * 0.04)
     })
@@ -674,7 +680,23 @@ export class Game {
       audio.play('checkpoint')
       this.particles.emit(this.river.point(starts[ride.section - 1], 0, 4.5), 30, [0xffd34d, 0xe5533d, 0x47b6e6, 0x6cc551], { speed: 8, up: 3, size: 0.22, life: 1.4 })
       this.ui.toastGold(sectionGold(ride.section) * wf + aboard.length * GOLD_PER_ANIMAL_CHECKPOINT * wf)
+      this.ui.toast(this.ui.sectionNameText(this.world, ride.section))
       if (ride.section > (this.save.bestSection[this.world] ?? 0)) this.ui.toast(this.ui.sectionReachedText(ride.section))
+    }
+    // buoy slalom: pass between the buoys for bonus gold
+    for (const g of this.features.gates) {
+      if (g.passed || g.missed || boat.s < g.s || boat.s > g.s + 6) continue
+      if (Math.abs(boat.lat - g.lat) < g.gap / 2) {
+        g.passed = true
+        ride.goldCoins += 3 * this.wf
+        audio.play('coin')
+        this.ui.toastGold(3 * this.wf)
+        const group = this.features.gates.filter((x) => x.group === g.group)
+        if (group.every((x) => x.passed)) {
+          ride.goldCoins += 10 * this.wf
+          this.ui.toast(this.ui.slalomPerfectText(10 * this.wf), 'gold')
+        }
+      } else g.missed = true
     }
     // coins & magnet
     this.collectCoins(dt)

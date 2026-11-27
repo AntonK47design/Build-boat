@@ -24,6 +24,8 @@ export class River {
   readonly waterfalls: { s: number; drop: number }[] = []
   readonly samples: RiverSample[] = []
   readonly dockS = -14
+  /** River stretches split by an island (no pull to the middle there). */
+  readonly islands: { s0: number; s1: number; s: number; len: number; width: number }[] = []
   readonly whirlpools: { s: number; lat: number; r: number; x: number; z: number; y: number }[] = []
 
   constructor(public spec: WorldSpec) {
@@ -94,6 +96,11 @@ export class River {
     const o = this.samples[Math.round(-this.sMin)]
     for (const sm of this.samples) { sm.x -= o.x; sm.z -= o.z }
     spec.sections.forEach((sec, k) => {
+      for (const f of sec.features ?? []) {
+        if (f.type !== 'island') continue
+        const s = this.sectionStarts[k] + f.at + f.len / 2
+        this.islands.push({ s0: s - f.len / 2 - 6, s1: s + f.len / 2 + 6, s, len: f.len, width: f.width })
+      }
       for (const ob of sec.obstacles) {
         if (ob.type !== 'whirl') continue
         const s = this.sectionStarts[k] + ob.at
