@@ -247,7 +247,7 @@ export class Boat {
       // steering: approach a target lateral speed
       const latV = lv.x * right.x + lv.z * right.z
       const steerPower = 0.4 + 0.6 * Math.min(rudders, 2) / 2
-      const maxLat = 9.5 * steerPower
+      const maxLat = 11.5 * steerPower
       if (steer !== 0) {
         const dv = steer * maxLat - latV
         const k = Math.min(1, 6 * dt) * mass

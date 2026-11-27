@@ -77,6 +77,8 @@ export class Obstacles {
   swings: Swing[] = []
   whirls: THREE.Mesh[] = []
   icicles: Icicle[] = []
+  private foam: THREE.InstancedMesh | null = null
+  private foamAt: { p: THREE.Vector3; r: number }[] = []
   geysers: Geyser[] = []
   fireballs: Fireball[] = []
   /** Fireball impact points of the last update (consumed by the game). */
@@ -115,6 +117,8 @@ export class Obstacles {
           float alpha = smoothstep(1.0, 0.6, r) * (0.35 + 0.45 * smoothstep(0.2, 0.9, sp));
           vec3 c = mix(vec3(0.08, 0.3, 0.32), vec3(0.9, 1.0, 1.0), smoothstep(0.3, 1.0, sp) * r);
           gl_FragColor = vec4(c, alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }`,
     })
     const rockGeo = new THREE.DodecahedronGeometry(1, 0)
@@ -298,6 +302,23 @@ export class Obstacles {
         }
       }
     })
+    // foam rings around static rocks and snags
+    const foamAt: { p: THREE.Vector3; r: number }[] = []
+    spec.sections.forEach((sec, k) => {
+      for (const o of sec.obstacles) {
+        const s = river.sectionStarts[k] + o.at
+        const sm = river.sample(s)
+        if (o.type === 'rock') foamAt.push({ p: river.point(s, o.lat * (sm.w / 2 - 1), 0.04), r: o.r })
+      }
+    })
+    if (foamAt.length) {
+      const fg = new THREE.RingGeometry(1.0, 1.45, 18)
+      fg.rotateX(-Math.PI / 2)
+      this.foam = new THREE.InstancedMesh(fg, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false }), foamAt.length)
+      this.foamAt = foamAt
+      this.foam.frustumCulled = false
+      this.group.add(this.foam)
+    }
     const cg = new THREE.CylinderGeometry(0.42, 0.42, 0.12, 14)
     cg.rotateX(Math.PI / 2)
     this.coinMesh = new THREE.InstancedMesh(cg, new THREE.MeshLambertMaterial({ color: 0xffc928, emissive: 0x6b4a00 }), this.coins.length)
@@ -436,6 +457,14 @@ export class Obstacles {
       arr.needsUpdate = true
     }
     this.whirlMat.uniforms.uTime.value = t
+    if (this.foam) {
+      const one = new THREE.Quaternion(), sc = new THREE.Vector3()
+      this.foamAt.forEach((f, i) => {
+        sc.setScalar(f.r * (1.05 + Math.sin(t * 3 + i) * 0.08))
+        this.foam!.setMatrixAt(i, this.tmpM.compose(f.p, one, sc))
+      })
+      this.foam.instanceMatrix.needsUpdate = true
+    }
     const s = new THREE.Vector3()
     this.tmpQ.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t * 3)
     this.coins.forEach((c, i) => {

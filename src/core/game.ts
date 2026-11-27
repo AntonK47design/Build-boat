@@ -3,9 +3,10 @@ import { Stage, Particles } from '../render/scene'
 import { BoatVisual, initModels, makeAnimal, blockGeo, blockMat, blockColor } from '../render/models'
 import { FIXED_DT, Physics, RAPIER } from '../sim/physics'
 import { Boat } from '../sim/boat'
-import { River } from '../world/river'
+import { River, SPEED_SCALE } from '../world/river'
 import { Obstacles, type Croc } from '../world/obstacles'
 import { Features } from '../world/features'
+import { Environment } from '../render/sky'
 import { WORLDS } from '../world/level'
 import {
   ANIMALS, BLOCKS, BURN_DPS, CAGE_SLOTS, CANNON_COOLDOWN, CANNON_RANGE, FIREBALL_DAMAGE, FIREPROOF, GEYSER_DPS, HEAT_RESISTANT, ICE_MELT_DPS, DECK_BONUS, GOLD_BLOCK_BONUS, GOLD_BLOCK_MAX, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
@@ -68,6 +69,8 @@ interface Ride {
   shake: number
   startedAt: number
   bubble: THREE.Mesh | null
+  boostFx: number
+  speed: number
   frogJumped: Set<number>
   cannonCd: number
 }
@@ -78,6 +81,7 @@ export class Game {
   river: River
   obstacles!: Obstacles
   features!: Features
+  env!: Environment
   particles: Particles
   mode: Mode = 'dock'
   ui!: UI
@@ -118,7 +122,7 @@ export class Game {
     const pal = WORLDS[save.world - 1].palette
     this.stage = new Stage(canvas, pal.sky, pal.fog)
     this.river = new River(WORLDS[save.world - 1])
-    this.particles = new Particles(this.stage.scene)
+    this.particles = new Particles(this.stage.scene, 900)
     ensureInventoryCovers(save)
     this.passengers = { ...save.lastPassengers }
   }
@@ -148,6 +152,7 @@ export class Game {
     this.riverGroup = r.group
     this.obstacles = new Obstacles(this.river, this.phys, this.stage.scene)
     this.features = new Features(this.river, this.phys, this.stage.scene)
+    this.env = new Environment(this.river, this.stage.scene)
     const pal = this.river.spec.palette
     this.stage.scene.background = new THREE.Color(pal.sky)
     ;(this.stage.scene.fog as THREE.Fog).color.set(pal.fog)
@@ -163,7 +168,8 @@ export class Game {
       const mat = m.material as THREE.Material | THREE.Material[] | undefined
       if (Array.isArray(mat)) mat.forEach((x) => x.dispose()); else mat?.dispose()
     })
-    this.stage.scene.remove(this.riverGroup, this.obstacles.group, this.features.group)
+    this.stage.scene.remove(this.riverGroup, this.obstacles.group, this.features.group, this.env.group)
+    dispose(this.env.group)
     dispose(this.riverGroup)
     dispose(this.obstacles.group)
     dispose(this.features.group)
@@ -297,6 +303,17 @@ export class Game {
     }
   }
 
+  /** One tap from the dock: last passengers (or a full boat of penguins) and go. */
+  quickStart() {
+    this.clampPassengers()
+    if (!this.passengerList().length) {
+      const cap = this.capacity()
+      this.passengers = { penguin: Math.max(1, cap.seats) }
+      this.clampPassengers()
+    }
+    this.startRide()
+  }
+
   startRide() {
     this.clampPassengers()
     this.save.lastPassengers = { ...this.passengers }
@@ -332,7 +349,7 @@ export class Game {
     boat.s = s
     if (current) {
       const tan = this.river.tangent(s)
-      const v0 = Math.max(2, this.river.sample(s).cur)
+      const v0 = Math.max(this.river.sample(s).cur, this.river.spec.sections[0].current * SPEED_SCALE * 0.8)
       boat.body.setLinvel({ x: tan.x * v0, y: 0, z: tan.z * v0 }, true)
     }
     const visual = new BoatVisual(bp, dims)
@@ -349,7 +366,7 @@ export class Game {
     this.ride = {
       boat, visual, riderMeshes, time: 0, section: 0, goldSections: 0, goldAnimals: 0, goldCoins: 0, coins: 0,
       checkpointS: s, sinkT: 0, stuckT: 0, stuckRef: s, repaired: this.ride?.repaired ?? false, ended: false,
-      animals, hits: [], shake: 0, startedAt: performance.now(), frogJumped: new Set(), cannonCd: 0, bubble: null,
+      animals, hits: [], shake: 0, startedAt: performance.now(), frogJumped: new Set(), cannonCd: 0, bubble: null, boostFx: 0, speed: 0,
     }
     this.acc = 0
   }
@@ -450,6 +467,7 @@ export class Game {
     this.waterMat.uniforms.uDetail.value = this.stage.quality === 'low' ? 0.3 : 1
     this.obstacles.update(this.time)
     this.features.update(this.time)
+    this.env.update(this.time, this.stage.camera.position)
     this.riverGroup.traverse((o) => {
       if (o.userData.pulse) (o as THREE.Mesh).scale.setScalar(1 + Math.sin(this.time * 5) * 0.04)
     })
@@ -648,6 +666,29 @@ export class Game {
       boat.riderLocal(i, m.position)
       m.position.y += Math.abs(Math.sin(this.time * 6 + i)) * 0.04
     })
+    // wake: foam at the stern corners and spray when steering
+    {
+      const lv = boat.body.linvel()
+      const speed = Math.hypot(lv.x, lv.z)
+      ride.speed = speed
+      if (boat.rocketTime > 0) ride.boostFx = Math.max(ride.boostFx, 0.8)
+      ride.boostFx = Math.max(0, ride.boostFx - dt * 1.2)
+      if (speed > 2 && boat.topAboveWater(this.river) > -0.5 && this.stage.quality !== 'low') {
+        const [w, l] = plateDims(this.save)
+        const lvl = this.river.levelAt(boat.s)
+        for (const side of [-1, 1]) {
+          if (Math.random() > Math.min(1, speed / 8)) continue
+          const p = boat.worldOf(new THREE.Vector3(side * (w / 2 - 0.3), 0, (l - 1) / 2 + 0.6))
+          p.y = lvl + 0.05
+          this.particles.emit(p, 1, [0xffffff, 0xe8fbff], { speed: 0.8, up: 0.6, size: 0.28, life: 0.7, gravity: 1.5 })
+        }
+        if (this.steering !== 0 && Math.random() < 0.6) {
+          const p = boat.worldOf(new THREE.Vector3(this.steering * (w / 2), 0, -(l - 1) / 2))
+          p.y = lvl + 0.1
+          this.particles.emit(p, 1, 0xffffff, { speed: 2.5, up: 2.2, size: 0.18, life: 0.5 })
+        }
+      }
+    }
     // rocket flame
     if (boat.rocketTime > 0) {
       for (const b of boat.blocks) {
@@ -682,6 +723,18 @@ export class Game {
       this.ui.toastGold(sectionGold(ride.section) * wf + aboard.length * GOLD_PER_ANIMAL_CHECKPOINT * wf)
       this.ui.toast(this.ui.sectionNameText(this.world, ride.section))
       if (ride.section > (this.save.bestSection[this.world] ?? 0)) this.ui.toast(this.ui.sectionReachedText(ride.section))
+    }
+    // speed pads
+    for (const pad of this.features.pads) {
+      if (pad.used || boat.s < pad.s - 1.5 || boat.s > pad.s + 2) continue
+      if (Math.abs(boat.lat - pad.lat) > 2.8) continue
+      pad.used = true
+      const tan = this.river.tangent(boat.s)
+      const m = boat.body.mass()
+      boat.body.applyImpulse({ x: tan.x * m * 7, y: m * 0.8, z: tan.z * m * 7 }, true)
+      ride.boostFx = 1
+      audio.play('rocket')
+      this.particles.emit(ride.visual.group.position.clone(), 18, [0xffd34d, 0xffffff], { speed: 6, up: 3, size: 0.2, life: 0.6 })
     }
     // buoy slalom: pass between the buoys for bonus gold
     for (const g of this.features.gates) {
@@ -1074,7 +1127,7 @@ export class Game {
       const speed = Math.hypot(lv.x, lv.z)
       const dist = (10 + dims[1] * 0.4 + speed * 0.35) * (portrait ? 1.5 : 1)
       const height = (5.5 + dims[1] * 0.2 + speed * 0.15) * (portrait ? 1.4 : 1)
-      const fov = 55 + Math.min(14, speed * 1.1)
+      const fov = 55 + Math.min(14, speed * 1.1) + this.ride.boostFx * 10
       if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 3); cam.updateProjectionMatrix() }
       desired.copy(p).addScaledVector(tan, -dist).add(new THREE.Vector3(0, height, 0))
       // stay above the water upstream of a waterfall

@@ -6,7 +6,7 @@ import { numberPlate, rng } from '../render/textures'
 
 const DOCK_WIDTH = 30
 /** Global pace of the river (1 = values in level.ts). */
-export const SPEED_SCALE = 1.75
+export const SPEED_SCALE = 2.2
 const HARBOR_WIDTH = 40
 
 export interface RiverSample { x: number; z: number; th: number; w: number; lvl: number; cur: number; rapid: number }
@@ -225,7 +225,7 @@ export class River {
     }
     group.add(this.terrain(-1), this.terrain(1))
     if (this.spec.heat) group.add(this.lavaPools())
-    group.add(this.trees())
+    group.add(this.trees(), this.vegetation())
     group.add(this.gates())
     group.add(this.dockProps())
     scene.add(group)
@@ -326,6 +326,57 @@ export class River {
     }
     m.frustumCulled = false
     return m
+  }
+
+  /** Height of the bank at a distance d from the river edge (matches terrain()). */
+  private bankHeight(d: number) {
+    const o = [0.4, 2, 5, 12, 24], h = [-0.15, 0.9, 1.8, 3.6, 7]
+    if (d <= o[0]) return h[0]
+    for (let i = 1; i < o.length; i++) if (d <= o[i]) return h[i - 1] + (h[i] - h[i - 1]) * (d - o[i - 1]) / (o[i] - o[i - 1])
+    return h[h.length - 1]
+  }
+
+  /** Bushes and flowers / crystals along the banks. */
+  private vegetation() {
+    const pal = this.spec.palette
+    const r = rng(1234 + this.spec.id)
+    const g = new THREE.Group()
+    const bushG = new THREE.IcosahedronGeometry(0.8, 0)
+    bushG.scale(1, 0.7, 1)
+    const nB = Math.floor((this.sMax - this.sMin) / 2.2)
+    const bushes = new THREE.InstancedMesh(bushG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), nB)
+    const flowerG = this.spec.id === 3 || this.spec.id === 4 ? new THREE.OctahedronGeometry(0.35, 0) : new THREE.SphereGeometry(0.16, 6, 4)
+    const nF = nB * 2
+    const flowers = new THREE.InstancedMesh(flowerG, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: this.spec.id === 4 ? 0x552200 : 0x000000 }), nF)
+    const flowerCols = { 1: [0xff6fa8, 0xffd34d, 0xffffff, 0x8b5cd6], 2: [0xe5533d, 0xff9a3c, 0xffd34d], 3: [0xbfe9ff, 0xffffff, 0x9fd8ff], 4: [0xff7a1a, 0xffb02e, 0xff4a1a] }[this.spec.id] ?? [0xffffff]
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color()
+    const place = (dMin: number, dMax: number) => {
+      const s = this.sMin + r() * (this.sMax - this.sMin)
+      const sm = this.sample(s)
+      const side = r() < 0.5 ? -1 : 1
+      const d = dMin + r() * (dMax - dMin)
+      this.point(s, side * (sm.w / 2 + d), this.bankHeight(d), p)
+      return p
+    }
+    for (let i = 0; i < nB; i++) {
+      place(1.6, 16)
+      const k = 0.6 + r() * 0.9
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6)
+      sc.set(k, k * (0.7 + r() * 0.5), k)
+      bushes.setMatrixAt(i, m.compose(p, q, sc))
+      bushes.setColorAt(i, c.set(pal.tree).offsetHSL((r() - 0.5) * 0.05, 0.05, 0.05 + r() * 0.12))
+    }
+    for (let i = 0; i < nF; i++) {
+      place(1.2, 9)
+      p.y += 0.12
+      sc.setScalar(0.7 + r() * 0.8)
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6)
+      flowers.setMatrixAt(i, m.compose(p, q, sc))
+      flowers.setColorAt(i, c.set(flowerCols[Math.floor(r() * flowerCols.length)]))
+    }
+    bushes.frustumCulled = flowers.frustumCulled = false
+    g.add(bushes, flowers)
+    return g
   }
 
   private trees() {
@@ -511,7 +562,16 @@ function makeWaterMaterial(shallow: number, deep: number) {
         float wob = 0.03 * sin(y * 1.3 + vUv.x * 20.0);
         float foam = smoothstep(0.84, 0.95, edge + wob);
         col = mix(col, uFoam, foam * 0.85);
+        // gentle swell shading and sun glints
+        col *= 0.92 + 0.08 * sin(vUv.y * 0.35 + vUv.x * 5.0 + uTime * 0.6);
+        vec2 cell = floor(vec2(vUv.x * 46.0, y * 1.1));
+        float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+        float tw = fract(h * 7.0 + uTime * 0.7);
+        float spark = step(0.965, h) * smoothstep(0.0, 0.15, tw) * smoothstep(0.45, 0.15, tw) * uDetail * (1.0 - foam);
+        col += vec3(1.0, 0.98, 0.9) * spark * 0.8;
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
   })
@@ -531,6 +591,8 @@ function makeFallMaterial() {
         vec3 c = mix(vec3(0.35,0.78,0.92), vec3(1.0), smoothstep(0.55, 0.95, f));
         c = mix(c, vec3(1.0), smoothstep(0.25, 0.0, vUv.y));
         gl_FragColor = vec4(c, 0.92);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   })
 }

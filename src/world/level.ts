@@ -36,6 +36,7 @@ export type FeatureSpec =
   | { type: 'slalom'; at: number; n: number; spacing: number; amp: number; gap: number } // buoy gates, bonus gold
   | { type: 'bridge'; at: number }
   | { type: 'canyon'; at: number; len: number } // tall cliff walls
+  | { type: 'boost'; at: number; lat: number } // speed pad on the water
 
 const island = (at: number, len = 20, width = 4.5): FeatureSpec => ({ type: 'island', at, len, width })
 const slalom = (at: number, n = 4, spacing = 9, amp = 0.4, gap = 6.5): FeatureSpec => ({ type: 'slalom', at, n, spacing, amp, gap })
@@ -54,7 +55,18 @@ const FEATURE_PLAN: Record<number, Record<number, FeatureSpec[]>> = {
 function applyFeatures(spec: WorldSpec) {
   const plan = FEATURE_PLAN[spec.id] ?? {}
   spec.sections.forEach((sec, k) => {
-    sec.features = plan[k] ?? []
+    sec.features = [...(plan[k] ?? [])]
+    // two speed pads per section, clear of set pieces and waterfalls
+    for (const [fr, lat] of [[0.3, k % 2 ? 0.35 : -0.35], [0.68, k % 2 ? -0.3 : 0.3]] as const) {
+      let at = sec.length * fr
+      for (let tries = 0; tries < 8; tries++) {
+        const busy = sec.features.some((f) => (f.type === 'island' && at > f.at - 6 && at < f.at + f.len + 6) || (f.type === 'slalom' && at > f.at - 4 && at < f.at + f.n * f.spacing + 2))
+        const fall = sec.waterfall && Math.abs(sec.waterfall.at - at) < 9
+        if (!busy && !fall) break
+        at = (at + 7) % (sec.length - 6) + 3
+      }
+      sec.features.push({ type: 'boost', at, lat })
+    }
     for (const f of sec.features) {
       if (f.type === 'slalom') sec.obstacles = sec.obstacles.filter((o) => o.at < f.at - 3 || o.at > f.at + f.n * f.spacing + 1)
       if (f.type !== 'island') continue

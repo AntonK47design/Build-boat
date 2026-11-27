@@ -15,9 +15,11 @@ export class Stage {
   constructor(public canvas: HTMLCanvasElement, sky: number, fog: number) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.0
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
-    this.camera = new THREE.PerspectiveCamera(55, 1, 0.3, 220)
+    this.camera = new THREE.PerspectiveCamera(55, 1, 0.3, 260)
     this.scene.background = new THREE.Color(sky)
     this.scene.fog = new THREE.Fog(fog, 70, 190)
     this.scene.add(new THREE.HemisphereLight(0xdff4ff, 0x6c8a4a, 1.6))

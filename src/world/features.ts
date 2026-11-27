@@ -4,6 +4,7 @@ import { RAPIER, type Physics } from '../sim/physics'
 import type { River } from './river'
 import { rng } from '../render/textures'
 
+export interface BoostPad { s: number; lat: number; used: boolean }
 export interface SlalomGate { s: number; lat: number; gap: number; passed: boolean; missed: boolean; group: number }
 
 /** Geometry with a flat vertex colour (for merged, single-draw-call props). */
@@ -58,6 +59,9 @@ function landmark(world: number, r: () => number): THREE.BufferGeometry {
 export class Features {
   group = new THREE.Group()
   gates: SlalomGate[] = []
+  pads: BoostPad[] = []
+  private padMesh: THREE.InstancedMesh | null = null
+  private padMat = new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.9, depthWrite: false })
   private buoys: THREE.InstancedMesh | null = null
   private buoyPos: THREE.Vector3[] = []
   private mat = new THREE.Matrix4()
@@ -122,6 +126,10 @@ export class Features {
           m.rotation.y = -sm.th
           m.castShadow = true
           this.group.add(m)
+        } else if (f.type === 'boost') {
+          const s = s0 + f.at
+          const sm = river.sample(s)
+          this.pads.push({ s, lat: f.lat * (sm.w / 2 - 1.5), used: false })
         } else if (f.type === 'canyon') {
           const parts: THREE.BufferGeometry[] = []
           const rockCol = spec.rocks?.color ?? (spec.id === 3 ? 0xd7e6ef : 0x8f8378)
@@ -153,6 +161,29 @@ export class Features {
       m.castShadow = true
       this.group.add(m)
     })
+    if (this.pads.length) {
+      // three chevrons pointing downstream
+      const parts: THREE.BufferGeometry[] = []
+      for (let i = 0; i < 3; i++) {
+        const sh = new THREE.Shape()
+        sh.moveTo(-1.3, 0); sh.lineTo(0, -1.1); sh.lineTo(1.3, 0); sh.lineTo(1.3, 0.55); sh.lineTo(0, -0.5); sh.lineTo(-1.3, 0.55); sh.closePath()
+        const g = new THREE.ShapeGeometry(sh)
+        g.rotateX(-Math.PI / 2)
+        g.rotateY(Math.PI)
+        g.translate(0, 0, -i * 1.3 + 1.3)
+        parts.push(g)
+      }
+      const g = mergeGeometries(parts)
+      this.padMesh = new THREE.InstancedMesh(g, this.padMat, this.pads.length)
+      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1)
+      this.pads.forEach((p, i) => {
+        const sm = river.sample(p.s)
+        q.setFromAxisAngle(up, -sm.th)
+        this.padMesh!.setMatrixAt(i, m.compose(river.point(p.s, p.lat, 0.1), q, one))
+      })
+      this.padMesh.frustumCulled = false
+      this.group.add(this.padMesh)
+    }
     if (this.buoyPos.length) {
       const g = mergeGeometries([
         col(new THREE.CylinderGeometry(0.35, 0.45, 0.9, 10), 0xe5533d),
@@ -169,9 +200,11 @@ export class Features {
 
   reset() {
     for (const g of this.gates) { g.passed = false; g.missed = false }
+    for (const p of this.pads) p.used = false
   }
 
   update(t: number) {
+    this.padMat.color.setHSL(0.13 - Math.abs(Math.sin(t * 4)) * 0.05, 1, 0.55 + Math.sin(t * 8) * 0.1)
     if (!this.buoys) return
     const q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3()
     this.buoyPos.forEach((b, i) => {

@@ -80,7 +80,7 @@ export class UI {
           <div class="row">
             <button data-a="build" id="btn-build">${icon('hammer')}${t('build')}</button>
             <button data-a="shop" id="btn-shop">${icon('cart')}${t('shop')}</button>
-            <button data-a="animals">${icon('paw')}${t('animals')}</button>
+            <button data-a="passengers">${icon('paw')}${t('passengers')}</button>
             ${meta.dailyOk || meta.tasksOk || meta.achOk ? `<button data-a="meta" id="btn-meta" class="badge-host">${icon('star')}${t('goals')}${meta.hasClaimable ? '<i class="badge"></i>' : ''}</button>` : ''}
           </div>
           ${platform.rewardedSupported ? `<div class="row"><button class="ad" data-a="crate" id="btn-crate">${icon('crate')}<span>${t('ad_crate')}</span></button></div>` : ''}
@@ -229,7 +229,7 @@ export class UI {
         ${rows}
         <div id="board-float" style="display:flex;justify-content:center"></div>
       </div>
-      <footer><button class="primary big" data-a="start-ride" id="btn-start">${icon('play')} ${t('start_ride')}</button></footer>
+      <footer><button data-a="animals">${icon('paw')} ${t('animals')}</button><button class="primary big" data-a="start-ride" id="btn-start">${icon('play')} ${t('start_ride')}</button></footer>
     </div></div>`
   }
 
@@ -255,6 +255,7 @@ export class UI {
         <div class="chip small">${icon('heart')}<span id="ride-hp">100%</span></div>
         <div class="animals-row" id="ride-animals"></div>
       </div>
+      <div class="speedlines" id="speedlines"></div>
       <div class="ridehud-right"><button class="round" data-a="pause" aria-label="${t('pause')}">${icon('pause')}</button></div>
       <div class="progress"><div class="segs">${segs}</div><div class="lbl" id="ride-sec"></div></div>
       ${rockets > 0 ? `<div class="boost"><button class="yellow" data-a="boost" id="btn-boost">${icon('rocket')}${t('boost')}</button><div class="charges" id="charges"></div></div>` : ''}
@@ -291,6 +292,8 @@ export class UI {
       const bb = document.getElementById('btn-boost') as HTMLButtonElement
       if (bb) bb.disabled = ride.boat.rocketCharges <= 0
     }
+    const sl = document.getElementById('speedlines')
+    if (sl) sl.style.opacity = String(Math.min(0.75, Math.max(0, (ride.speed - 10) / 8) + ride.boostFx * 0.6))
     const st = this.game.steering
     document.getElementById('arr-l')?.classList.toggle('on', st < 0)
     document.getElementById('arr-r')?.classList.toggle('on', st > 0)
@@ -338,7 +341,9 @@ export class UI {
       <footer>
         ${platform.rewardedSupported && !r.doubled && r.total > 0 ? `<button class="ad" data-a="ad-x2">${icon('ad')} ${t('ad_gold_x2')}</button>` : ''}
         ${platform.rewardedSupported && r.canRepair ? `<button class="ad" data-a="ad-repair">${icon('ad')} ${t('ad_repair')}</button>` : ''}
-        <button class="primary" data-a="result-continue" id="btn-result">${t('continue')}</button>
+        ${r.reason === 'finish'
+          ? `<button class="primary" data-a="result-continue" id="btn-result">${t('continue')}</button>`
+          : `<button class="primary big" data-a="result-again" id="btn-again">${icon('play')} ${t('again')}</button><button data-a="result-continue" id="btn-result">${icon('anchor')} ${t('dock')}</button>`}
       </footer>
     </div></div>`
   }
@@ -565,8 +570,17 @@ export class UI {
     switch (a) {
       case 'go':
         if (s.tutorial === 0) this.setTutorial(1)
-        g.openBoarding()
+        g.quickStart()
         break
+      case 'passengers': g.openBoarding(); break
+      case 'result-again': {
+        g.finalizeResult()
+        if (s.tutorial === 1) this.setTutorial(2)
+        platform.interstitial('after_result')
+        g.clearRide()
+        g.quickStart()
+        break
+      }
       case 'build': g.enterBuild(); break
       case 'shop':
         this.openModal('shop')

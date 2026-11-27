@@ -259,3 +259,12 @@ h4 { margin: 8px 0; }
 .tbar { flex: 1 1 120px; height: 20px; border-radius: 10px; background: #e5e5e5; position: relative; overflow: hidden; }
 .tbar i { position: absolute; inset: 0; width: 0; background: var(--green); }
 .tbar span { position: relative; display: block; text-align: center; font-size: 12px; font-weight: 800; line-height: 20px; }
+
+.speedlines {
+  position: absolute; inset: -20%; opacity: 0; pointer-events: none !important; transition: opacity .2s;
+  background: repeating-conic-gradient(from 0deg at 50% 45%, transparent 0deg 7deg, rgba(255,255,255,.55) 7.4deg 7.9deg);
+  -webkit-mask-image: radial-gradient(circle at 50% 45%, transparent 38%, #000 75%);
+  mask-image: radial-gradient(circle at 50% 45%, transparent 38%, #000 75%);
+  animation: speedspin 0.35s linear infinite;
+}
+@keyframes speedspin { to { transform: rotate(4deg); } }
