@@ -510,7 +510,7 @@ export class UI {
       <header><h2>${icon('gear')} ${t('settings')}</h2><button class="round" data-a="close">${icon('close')}</button></header>
       <div class="body">
         ${tog('music')}${tog('sfx')}${tog('vibration')}
-        <div class="setrow"><span class="nm">${icon('gear')} ${t('language')}</span><select data-c="lang">${langs}</select></div>
+        ${LANGUAGES.length > 1 ? `<div class="setrow"><span class="nm">${icon('gear')} ${t('language')}</span><select data-c="lang">${langs}</select></div>` : ''}
         <div class="setrow"><span class="nm">${t('graphics')}</span><div class="seg-ctl">${gfx}</div></div>
       </div></div></div>`
   }

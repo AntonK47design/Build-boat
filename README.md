@@ -41,7 +41,7 @@ bundled locally) and `playgama-bridge-config.json` sit side by side.
 | Economy | Gold sources and prices from the GDD, unlocks by section/harbor, shop (blocks, parts, upgrades: shipyard, block budget, hull, magnet range, chest luck) |
 | Monetization | Interstitial after result and on world change; rewarded: Gold ×2, Repair & continue, Captain's crate (5 min cooldown), chest bonus – hidden when unsupported |
 | Bridge | Loaded first, `initialize()` before engine, `platform.language`, storage only via Bridge (one key, read once), audio/pause events, `game_ready` once the dock is playable, analytics events from the GDD |
-| UI | HTML/CSS overlay, own icon set, portrait + landscape, touch/mouse/keyboard, 44 px touch targets, EN + DE, settings (music, effects, vibration, language, graphics low/medium/high/auto) |
+| UI | HTML/CSS overlay, own icon set, portrait + landscape, touch/mouse/keyboard, 44 px touch targets, English (German strings kept in `src/i18n/de.json`, disabled), settings (music, effects, vibration, graphics low/medium/high/auto) |
 | Tutorial | 4 steps: hand on "Set sail", steering arrows, shop → buy 5 wood, place 3 blocks |
 
 ## Not in this build

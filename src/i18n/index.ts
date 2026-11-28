@@ -1,10 +1,10 @@
 import en from './en.json'
-import de from './de.json'
 
-const dicts: Record<string, Record<string, string>> = { en, de }
+// The game ships in English only. de.json stays in the repo and can be
+// re-enabled by importing it here and adding it to LANGUAGES.
+const dicts: Record<string, Record<string, string>> = { en }
 export const LANGUAGES: { code: string; name: string }[] = [
   { code: 'en', name: 'English' },
-  { code: 'de', name: 'Deutsch' },
 ]
 
 let cur: Record<string, string> = en
@@ -23,5 +23,5 @@ export function t(key: string, vars?: Record<string, string | number>): string {
 }
 
 export function fmt(n: number) {
-  return Math.round(n).toLocaleString(lang === 'de' ? 'de-DE' : 'en-US')
+  return Math.round(n).toLocaleString('en-US')
 }
