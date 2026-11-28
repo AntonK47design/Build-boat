@@ -236,5 +236,7 @@
   "sec_4_10": "Vulkanfall",
   "slalom_perfect": "Perfekter Slalom!",
   "again": "Nochmal",
-  "dock": "Dock"
+  "dock": "Dock",
+  "world_unlocked": "Welt {n} freigeschaltet: {name}!",
+  "locked_world": "Erreiche Abschnitt 7 in Welt {w}"
 }

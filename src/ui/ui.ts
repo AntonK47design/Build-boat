@@ -376,7 +376,7 @@ export class UI {
       const open = this.game.isWorldOpen(w)
       const exists = w <= WORLDS.length
       const cls = `w ${this.s.harborReached.includes(w) ? 'done' : ''} ${open ? '' : 'next'} ${w === this.game.world ? 'cur' : ''}`
-      const status = !exists ? t('coming_soon') : !open ? `${icon('lock')}` : this.s.harborReached.includes(w) ? icon('check') : ''
+      const status = !exists ? t('coming_soon') : !open ? `${icon('lock')}<div style="font-size:10.5px;font-weight:700">${t('locked_world', { w: w - 1 })}</div>` : this.s.harborReached.includes(w) ? icon('check') : ''
       return `<${open ? 'button' : 'div'} class="${cls}" ${open ? `data-a="pick-world" data-v="${w}"` : ''}><div class="num">${w}</div>${t('world_' + w)}<div>${status}</div></${open ? 'button' : 'div'}>`
     }).join('')
   }
@@ -409,6 +409,11 @@ export class UI {
       <header><h2>${icon('star')} ${t('goals')}</h2><div class="chip" id="gold">${icon('coin')}<span>${fmt(this.s.gold)}</span></div><button class="round" data-a="close">${icon('close')}</button></header>
       <div class="tabs">${tabs.map(([k]) => `<button class="${this.metaTab === k ? 'on' : ''}" data-a="meta-tab" data-v="${k}">${t('tab_' + k)}</button>`).join('')}</div>
       <div class="body">${body}</div></div></div>`
+  }
+
+  toastWorldUnlocked(w: number) {
+    this.toast(t('world_unlocked', { n: w, name: t('world_' + w) }), 'gold')
+    audio.play('chest')
   }
 
   toastAchievement(id: string) {

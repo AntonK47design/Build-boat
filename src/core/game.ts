@@ -10,7 +10,7 @@ import { Environment } from '../render/sky'
 import { WORLDS } from '../world/level'
 import {
   ANIMALS, BLOCKS, BURN_DPS, CAGE_SLOTS, CANNON_COOLDOWN, CANNON_RANGE, FIREBALL_DAMAGE, FIREPROOF, GEYSER_DPS, HEAT_RESISTANT, ICE_MELT_DPS, DECK_BONUS, GOLD_BLOCK_BONUS, GOLD_BLOCK_MAX, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
-  WORLD_FACTOR, magnetRange, sectionGold, type AnimalId, type BlockId,
+  WORLD_FACTOR, WORLD_UNLOCK_SECTION, magnetRange, sectionGold, type AnimalId, type BlockId,
 } from '../config/data'
 import { blockBudget, canUse, ensureInventoryCovers, owned, persist, plateDims, type SaveData } from './save'
 import { Editor, type EditorRules } from '../build/editor'
@@ -180,8 +180,9 @@ export class Game {
     persist(this.save)
   }
 
+  /** A world opens once section 7 (or the harbor) of the previous one is reached. */
   isWorldOpen(id: number) {
-    return !!WORLDS[id - 1] && (id === 1 || this.save.harborReached.includes(id - 1))
+    return !!WORLDS[id - 1] && (id === 1 || this.save.harborReached.includes(id - 1) || (this.save.bestSection[id - 1] ?? 0) >= WORLD_UNLOCK_SECTION)
   }
 
   // ================================================================ modes
@@ -958,7 +959,12 @@ export class Game {
     s.gold += res.total * (res.doubled ? 2 : 1)
     s.rides++
     s.rescued += res.rescued
+    const nextWasOpen = this.isWorldOpen(this.world + 1)
     if (res.section > (s.bestSection[this.world] ?? 0)) s.bestSection[this.world] = res.section
+    if (!nextWasOpen && WORLDS[this.world] && (res.section >= WORLD_UNLOCK_SECTION || res.reason === 'finish')) {
+      this.ui.toastWorldUnlocked(this.world + 1)
+      if (res.reason !== 'finish') platform.track('world_unlocked', { world: this.world + 1 })
+    }
     const firstHarbor = res.reason === 'finish' && !s.harborReached.includes(this.world)
     if (res.reason === 'finish') {
       if (firstHarbor) {

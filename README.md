@@ -31,7 +31,7 @@ bundled locally) and `playgama-bridge-config.json` sit side by side.
 | Ride | Per-block buoyancy, current along the river centre, drag, righting moment, steering (weak without rudder), motors, rockets (3 charges each), balloons, magnets |
 | Damage | `(impact speed − 3 m/s) × 8` per block, rubber halves it, waterfall landing damage, blocks break off and drift 3 s (max 30), destroyed seats drop their passenger |
 | End of ride | Harbor / sunk (3 s under water) / destroyed (< 3 blocks) / stuck (< 1 m in 8 s); "Repair & continue" once per ride |
-| World 2 Jungle | 10 sections with ramming crocodiles, logs swinging on lianas, whirlpools, waterfalls up to 6 m; unlocked by reaching the harbor of world 1, switch worlds on the world map |
+| World 2 Jungle | 10 sections with ramming crocodiles, logs swinging on lianas, whirlpools, waterfalls up to 6 m; unlocked at section 7 of world 1, switch worlds on the world map |
 | World 3 Glacier | Drifting ice floes (cannon breaks them), icicles dropping from ice arches with a warning ring, slippery ice ramps that launch the boat, waterfalls up to 6 m |
 | World 4 Volcano | Lava geysers (heat damage, set wood on fire), fireballs lobbed from the banks onto warning rings, sharp obsidian rocks (×1.5 impact damage), ice melts, burning blocks take damage over time |
 | Section set pieces | Every section has a name (shown at the checkpoint and in the HUD) and a bank landmark per world (stilt huts, temple ruins, igloos, obsidian spires); sections also get river islands (pick a lane), buoy slaloms (+3 gold per gate, +10 for a perfect run), bridges and canyon walls. A generator check guarantees a 6.2 m gap everywhere |

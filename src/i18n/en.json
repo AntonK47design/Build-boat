@@ -236,5 +236,7 @@
   "sec_4_10": "Volcano falls",
   "slalom_perfect": "Perfect slalom!",
   "again": "Ride again",
-  "dock": "Dock"
+  "dock": "Dock",
+  "world_unlocked": "World {n} unlocked: {name}!",
+  "locked_world": "Reach section 7 of world {w}"
 }

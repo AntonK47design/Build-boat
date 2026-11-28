@@ -118,6 +118,8 @@ export const HARD_HIT_SPEED = 6 // m/s – free-standing animals fall off
 
 // ------------------------------------------------------------------ Economy
 export const WORLD_FACTOR = [1, 1.6, 2.5, 4, 6]
+/** Reaching this section opens the next world (the harbor still gives the chest). */
+export const WORLD_UNLOCK_SECTION = 7
 export const sectionGold = (n: number) => 5 + 3 * n
 export const GOLD_PER_ANIMAL_CHECKPOINT = 2
 export const CHEST_FIRST = 150
