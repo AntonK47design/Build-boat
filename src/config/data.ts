@@ -142,7 +142,7 @@ export const UPGRADES: UpgradeDef[] = [
 export const SHIPYARD_SIZES: [number, number, number][] = [
   [5, 7, 3], [6, 8, 4], [7, 9, 4], [8, 11, 5], [9, 13, 6],
 ]
-export const budgetForLevel = (l: number) => (l >= 10 ? 120 : 25 + Math.round(l * 9.5))
+export const budgetForLevel = (l: number) => (l >= 10 ? 120 : 40 + l * 8)
 export const hullMultiplier = (l: number) => 1 + 0.1 * l
 export const magnetRange = (l: number) => [6, 7.5, 9, 10][l]
 /** Chance of a rare find (hamster / part unlock) in a repeat chest. */

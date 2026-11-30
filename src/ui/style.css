@@ -268,3 +268,14 @@ h4 { margin: 8px 0; }
   animation: speedspin 0.35s linear infinite;
 }
 @keyframes speedspin { to { transform: rotate(4deg); } }
+
+.ic.xs { width: 11px; height: 11px; vertical-align: -1px; }
+.blockbar button .cnt.price { background: var(--yellow); color: var(--navy); }
+.bstats { display: flex; gap: 6px; background: #fffaf0ee; border-radius: 999px; padding: 4px 10px; min-height: 44px; align-items: center; box-shadow: 0 3px 0 #0002; font-weight: 900; font-size: 15px; }
+.bstats .st { display: inline-flex; align-items: center; gap: 3px; padding: 0 4px; }
+.bstats .dots { display: inline-flex; gap: 2px; }
+.bstats .dots i { width: 7px; height: 7px; border-radius: 50%; background: #ccc; }
+.bstats .dots i.on { background: var(--green); }
+.slotrow .nm .sub { display: block; font-size: 11px; color: var(--muted); font-weight: 700; }
+
+.progress .segs:empty { display: none; }

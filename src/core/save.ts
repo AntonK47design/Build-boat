@@ -23,6 +23,7 @@ export interface SaveData {
   harborReached: number[]
   world: number
   achievements: string[]
+  endlessBest: Record<number, number>
   specialColors: number[]
   chestsOpened: Record<number, number>
   rides: number
@@ -48,6 +49,7 @@ export function defaultSave(): SaveData {
     harborReached: [],
     world: 1,
     achievements: [],
+    endlessBest: {},
     specialColors: [],
     chestsOpened: {},
     rides: 0,

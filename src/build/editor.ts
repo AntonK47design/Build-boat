@@ -11,6 +11,10 @@ export interface EditorRules {
   budget: number
   owned: (id: BlockId) => number
   usable: (id: BlockId) => boolean
+  /** Can n more pieces be bought right now? */
+  canBuy?: (id: BlockId, n: number) => boolean
+  /** Buy n pieces (spends gold, adds to inventory). */
+  buy?: (id: BlockId, n: number) => boolean
 }
 
 /** Grid editor: blocks snap onto faces of existing blocks or the plate. */
@@ -108,7 +112,8 @@ export class Editor {
   canPlace(id: BlockId, extra = 1): PlaceError {
     if (this.bp.blocks.length + extra > this.rules.budget) return 'budget_full'
     const used = countByType(this.bp)[id] ?? 0
-    if (used + extra > this.rules.owned(id)) return 'none_left'
+    const missing = used + extra - this.rules.owned(id)
+    if (missing > 0 && !(this.rules.canBuy?.(id, missing) ?? false)) return 'none_left'
     const d = BLOCKS[id]
     if (d.kind === 'part' && used + extra > d.maxPerBoat) return 'part_limit'
     return null
@@ -203,6 +208,9 @@ export class Editor {
       if (cells.length > 1 && !this.canPlace(this.selected, 1)) cells.length = 1
       else return this.onChange(err)
     }
+    // placing more than you own buys the missing pieces
+    const missing = (countByType(this.bp)[this.selected] ?? 0) + cells.length - this.rules.owned(this.selected)
+    if (missing > 0 && !this.rules.buy?.(this.selected, missing)) return this.onChange('none_left')
     this.snapshot()
     const ti = typeIndex(this.selected)
     const rot = BLOCKS[this.selected].rotatable ? 1 : 0

@@ -7,7 +7,7 @@ import { River, SPEED_SCALE } from '../world/river'
 import { Obstacles, type Croc } from '../world/obstacles'
 import { Features } from '../world/features'
 import { Environment } from '../render/sky'
-import { WORLDS } from '../world/level'
+import { WORLDS, densify } from '../world/level'
 import {
   ANIMALS, BLOCKS, BURN_DPS, CAGE_SLOTS, CANNON_COOLDOWN, CANNON_RANGE, FIREBALL_DAMAGE, FIREPROOF, GEYSER_DPS, HEAT_RESISTANT, ICE_MELT_DPS, DECK_BONUS, GOLD_BLOCK_BONUS, GOLD_BLOCK_MAX, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
   WORLD_FACTOR, WORLD_UNLOCK_SECTION, magnetRange, sectionGold, type AnimalId, type BlockId,
@@ -17,7 +17,7 @@ import { Editor, type EditorRules } from '../build/editor'
 import { cloneBp, stats, typeOf, type Blueprint } from '../build/blueprint'
 import { platform } from '../platform/bridge'
 import { audio, vibrate } from '../audio/audio'
-import { applyFind, blockPack, harborChest, type Find } from '../economy/economy'
+import { applyFind, blockPack, buyBlock, harborChest, type Find } from '../economy/economy'
 import type { UI } from '../ui/ui'
 import { meta } from '../meta/meta'
 
@@ -39,6 +39,8 @@ export interface RideResult {
   newBest: boolean
   canRepair: boolean
   goldBonus?: number
+  distance: number
+  endless: boolean
   coins: number
   noBlockLoss: boolean
   sectionsThisRide: number
@@ -160,7 +162,36 @@ export class Game {
 
   /** Switch the river; only from the dock or harbor. */
   setWorld(id: number) {
-    if (!WORLDS[id - 1] || id === this.world) return
+    if (!WORLDS[id - 1] || (id === this.world && !this.endless)) return
+    this.loadRiver(WORLDS[id - 1])
+    this.endless = false
+    this.save.world = id
+    persist(this.save)
+  }
+
+  /** Endless river: 30 shuffled sections of the current world, getting faster. */
+  endless = false
+
+  startEndless() {
+    const base = WORLDS[this.world - 1]
+    densify(base)
+    let seed = (Date.now() & 0xffffff) >>> 0
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 }
+    const sections = []
+    for (let i = 0; i < 30; i++) {
+      const src = base.sections[i < 2 ? i : Math.floor(rnd() * base.sections.length)]
+      const c = structuredClone(src)
+      c.current *= 1 + 0.035 * i
+      sections.push(c)
+    }
+    const spec = { ...base, sections, _dense: true } as typeof base
+    this.loadRiver(spec)
+    this.endless = true
+    platform.track('endless_start', { world: this.world })
+    this.quickStart()
+  }
+
+  private loadRiver(spec: (typeof WORLDS)[number]) {
     this.clearRide()
     const dispose = (o: THREE.Object3D) => o.traverse((c) => {
       const m = c as THREE.Mesh
@@ -174,10 +205,8 @@ export class Game {
     dispose(this.obstacles.group)
     dispose(this.features.group)
     this.phys.world.free()
-    this.river = new River(WORLDS[id - 1])
+    this.river = new River(spec)
     this.buildWorld()
-    this.save.world = id
-    persist(this.save)
   }
 
   /** A world opens once section 7 (or the harbor) of the previous one is reached. */
@@ -187,6 +216,7 @@ export class Game {
 
   // ================================================================ modes
   enterDock() {
+    if (this.endless) { this.endless = false; this.loadRiver(WORLDS[this.world - 1]) }
     this.clearRide()
     this.editor && this.stage.scene.remove(this.editor.group)
     this.editor = null
@@ -227,6 +257,12 @@ export class Game {
       budget: blockBudget(this.save),
       owned: (id) => (canUse(this.save, id) ? owned(this.save, id) : 0),
       usable: (id) => canUse(this.save, id),
+      canBuy: (id, n) => canUse(this.save, id) && this.save.gold >= BLOCKS[id].price * n,
+      buy: (id, n) => {
+        if (!buyBlock(this.save, id, n)) return false
+        persist(this.save)
+        return true
+      },
     }
   }
 
@@ -713,7 +749,7 @@ export class Game {
     while (ride.section < starts.length && boat.s >= starts[ride.section]) {
       ride.section++
       const wf = this.wf
-      ride.goldSections += sectionGold(ride.section) * wf
+      ride.goldSections += sectionGold(this.endless ? Math.min(ride.section, 10) : ride.section) * wf * (this.endless ? 0.6 : 1)
       const aboard = boat.riders.filter((r) => r.aboard)
       for (const r of aboard) ride.goldAnimals += GOLD_PER_ANIMAL_CHECKPOINT * wf * (r.seated ? 1 : DECK_BONUS)
       ride.checkpointS = starts[ride.section - 1] + 2
@@ -722,8 +758,8 @@ export class Game {
       audio.play('checkpoint')
       this.particles.emit(this.river.point(starts[ride.section - 1], 0, 4.5), 30, [0xffd34d, 0xe5533d, 0x47b6e6, 0x6cc551], { speed: 8, up: 3, size: 0.22, life: 1.4 })
       this.ui.toastGold(sectionGold(ride.section) * wf + aboard.length * GOLD_PER_ANIMAL_CHECKPOINT * wf)
-      this.ui.toast(this.ui.sectionNameText(this.world, ride.section))
-      if (ride.section > (this.save.bestSection[this.world] ?? 0)) this.ui.toast(this.ui.sectionReachedText(ride.section))
+      if (!this.endless) this.ui.toast(this.ui.sectionNameText(this.world, ride.section))
+      if (!this.endless && ride.section > (this.save.bestSection[this.world] ?? 0)) this.ui.toast(this.ui.sectionReachedText(ride.section))
     }
     // speed pads
     for (const pad of this.features.pads) {
@@ -932,7 +968,9 @@ export class Game {
       time: ride.time,
       total: 0,
       doubled: false,
-      newBest: reached > prevBest,
+      newBest: this.endless ? Math.max(0, ride.boat.s) > (this.save.endlessBest[this.world] ?? 0) : reached > prevBest,
+      distance: Math.max(0, Math.round(ride.boat.s)),
+      endless: this.endless,
       canRepair: reason !== 'finish' && reason !== 'quit' && !ride.repaired,
       coins: ride.coins,
       noBlockLoss: ride.boat.aliveCount === ride.boat.blocks.length && !ride.repaired,
@@ -959,14 +997,18 @@ export class Game {
     s.gold += res.total * (res.doubled ? 2 : 1)
     s.rides++
     s.rescued += res.rescued
+    if (res.endless) {
+      if (res.distance > (s.endlessBest[this.world] ?? 0)) s.endlessBest[this.world] = res.distance
+      platform.track('endless_end', { world: this.world, distance: res.distance, reason: res.reason })
+    }
     const nextWasOpen = this.isWorldOpen(this.world + 1)
-    if (res.section > (s.bestSection[this.world] ?? 0)) s.bestSection[this.world] = res.section
-    if (!nextWasOpen && WORLDS[this.world] && (res.section >= WORLD_UNLOCK_SECTION || res.reason === 'finish')) {
+    if (!res.endless && res.section > (s.bestSection[this.world] ?? 0)) s.bestSection[this.world] = res.section
+    if (!res.endless && !nextWasOpen && WORLDS[this.world] && (res.section >= WORLD_UNLOCK_SECTION || res.reason === 'finish')) {
       this.ui.toastWorldUnlocked(this.world + 1)
       if (res.reason !== 'finish') platform.track('world_unlocked', { world: this.world + 1 })
     }
-    const firstHarbor = res.reason === 'finish' && !s.harborReached.includes(this.world)
-    if (res.reason === 'finish') {
+    const firstHarbor = !res.endless && res.reason === 'finish' && !s.harborReached.includes(this.world)
+    if (res.reason === 'finish' && !res.endless) {
       if (firstHarbor) {
         s.harborReached.push(this.world)
         platform.track('world_unlocked', { world: this.world + 1 })
@@ -1203,6 +1245,9 @@ export class Game {
         const [a, b] = [...ptrs.values()]
         pinch0 = Math.hypot(a.x - b.x, a.y - b.y)
       }
+      if (this.mode === 'build' && this.editor && e.pointerType !== 'mouse' && ptrs.size === 1) {
+        this.editor.hover(ndc(e.clientX, e.clientY), this.stage.camera)
+      }
       if (this.mode === 'ride') {
         let dir: number
         if (e.pointerType === 'mouse' && this.ride) {
@@ -1252,6 +1297,7 @@ export class Game {
         if (this.editor.bp.blocks.length < before) { this.buildRemoved++; audio.play('remove') }
         else if (this.editor.bp.blocks.length > before) audio.play('place')
         if (e.pointerType === 'mouse') this.editor.hover(ndc(e.clientX, e.clientY), this.stage.camera)
+        else this.editor.hover(null, this.stage.camera)
       }
     }
     canvas.addEventListener('pointerup', up)

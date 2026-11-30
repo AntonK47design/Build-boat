@@ -99,10 +99,46 @@ function armored(): Blueprint {
   return { v: 1, blocks }
 }
 
-export const TEMPLATES: { id: 'raft' | 'catamaran' | 'armored'; make: () => Blueprint }[] = [
+const MO = typeIndex('motor'), ME = typeIndex('metal'), CA = typeIndex('cannon'), OB = typeIndex('obsidian'), SH = typeIndex('shield'), RU = typeIndex('rubber')
+
+function longboat(): Blueprint {
+  const blocks: BlockEntry[] = []
+  for (let x = 0; x < 5; x++) for (let z = 0; z < 7; z++) blocks.push([x, 0, z, W, 0, x === 0 || x === 4 ? 1 : 0])
+  blocks.push([1, 1, 2, S, 0, 0], [3, 1, 2, S, 0, 0], [2, 1, 4, S, 0, 0], [0, 1, 6, R, 0, 0], [4, 1, 6, R, 0, 0])
+  return { v: 1, blocks }
+}
+
+function motorboat(): Blueprint {
+  const blocks: BlockEntry[] = []
+  for (let x = 0; x < 5; x++) for (let z = 0; z < 6; z++) blocks.push([x, 0, z, z === 0 ? RU : W, 0, z === 0 ? 0 : 7])
+  blocks.push([1, 1, 2, S, 0, 0], [3, 1, 2, S, 0, 0], [2, 1, 4, R, 0, 0], [1, 1, 5, MO, 0, 0], [3, 1, 5, MO, 0, 0])
+  return { v: 1, blocks }
+}
+
+function ironclad(): Blueprint {
+  const blocks: BlockEntry[] = []
+  for (let x = 0; x < 5; x++) for (let z = 0; z < 6; z++) blocks.push([x, 0, z, z < 2 ? ME : W, 0, 0])
+  blocks.push([2, 1, 0, CA, 0, 0], [1, 1, 3, S, 0, 0], [3, 1, 3, S, 0, 0], [0, 1, 5, R, 0, 0], [4, 1, 5, R, 0, 0])
+  return { v: 1, blocks }
+}
+
+function fortress(): Blueprint {
+  const blocks: BlockEntry[] = []
+  for (let x = 0; x < 5; x++) for (let z = 0; z < 6; z++) blocks.push([x, 0, z, W, 0, 11])
+  for (let x = 0; x < 5; x++) blocks.push([x, 1, 0, OB, 0, 0])
+  blocks.push([1, 1, 3, S, 0, 0], [3, 1, 3, S, 0, 0], [2, 1, 2, SH, 0, 0], [2, 1, 5, R, 0, 0])
+  return { v: 1, blocks }
+}
+
+export type TemplateId = 'raft' | 'catamaran' | 'armored' | 'longboat' | 'motorboat' | 'ironclad' | 'fortress'
+export const TEMPLATES: { id: TemplateId; make: () => Blueprint }[] = [
   { id: 'raft', make: raft },
   { id: 'catamaran', make: catamaran },
   { id: 'armored', make: armored },
+  { id: 'longboat', make: longboat },
+  { id: 'motorboat', make: motorboat },
+  { id: 'ironclad', make: ironclad },
+  { id: 'fortress', make: fortress },
 ]
 
 export function encode(bp: Blueprint) {

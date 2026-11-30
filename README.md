@@ -26,7 +26,7 @@ bundled locally) and `playgama-bridge-config.json` sit side by side.
 
 | Area | Status |
 | ---- | ------ |
-| Build mode | Grid with face snapping, block budget, part limits, 12 colours, mirror, rotate, undo, eraser, paint, 3 templates + 3 save slots, live float meter (symbol + %), glowing seats, 5 s still-water test |
+| Build mode | Grid with face snapping, block budget (40 at start), placing a block you don't own buys it, block bar shows prices, boat stats (HP, steering, power, seats), 7 ready-made boats with 'buy & build', 3 save slots, live float meter, touch preview, mirror, rotate, undo, eraser, paint, 5 s still-water test |
 | Blocks | Wood, Plank, Foam, Stone, Rubber, Metal, Ice (slides off rocks), Gold (+1 % gold each, max 10 %), Obsidian (fireproof) + Seat, Rudder, Motor, Rocket, Balloon, Magnet, Cannon (auto-fires at crocodiles/floes), Shield (absorbs 50 damage per section), Cage (3 animals that never fall out) |
 | Ride | Per-block buoyancy, current along the river centre, drag, righting moment, steering (weak without rudder), motors, rockets (3 charges each), balloons, magnets |
 | Damage | `(impact speed − 3 m/s) × 8` per block, rubber halves it, waterfall landing damage, blocks break off and drift 3 s (max 30), destroyed seats drop their passenger |
@@ -34,6 +34,7 @@ bundled locally) and `playgama-bridge-config.json` sit side by side.
 | World 2 Jungle | 10 sections with ramming crocodiles, logs swinging on lianas, whirlpools, waterfalls up to 6 m; unlocked at section 7 of world 1, switch worlds on the world map |
 | World 3 Glacier | Drifting ice floes (cannon breaks them), icicles dropping from ice arches with a warning ring, slippery ice ramps that launch the boat, waterfalls up to 6 m |
 | World 4 Volcano | Lava geysers (heat damage, set wood on fire), fireballs lobbed from the banks onto warning rings, sharp obsidian rocks (×1.5 impact damage), ice melts, burning blocks take damage over time |
+| Endless mode | 30 shuffled sections of the current world, current +3.5 % per section, scored by distance with a best per world |
 | Section set pieces | Every section has a name (shown at the checkpoint and in the HUD) and a bank landmark per world (stilt huts, temple ruins, igloos, obsidian spires); sections also get river islands (pick a lane), buoy slaloms (+3 gold per gate, +10 for a perfect run), bridges and canyon walls. A generator check guarantees a 6.2 m gap everywhere |
 | Retention (Bridge) | Daily rewards (7-day streak: gold, wood, foam + rocket, chick trio, special colour), daily + weekly tasks, 10 achievements – via Bridge `dailyRewards`, `tasks`, `achievements`, hidden where unsupported |
 | World 1 | 10 hand-built sections (rocks, drifting logs, snags, rapids, 4 waterfalls, narrows, curves), checkpoint gates, coin trails, harbor with chest |

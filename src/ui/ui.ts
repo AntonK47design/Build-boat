@@ -6,8 +6,8 @@ import {
   type AnimalId, type BlockId,
 } from '../config/data'
 import { blockBudget, canUse, isAvailable, owned, persist, plateDims } from '../core/save'
-import { countByType, stats, TEMPLATES, cloneBp, type BoatStats } from '../build/blueprint'
-import { Editor, type PlaceError } from '../build/editor'
+import { countByType, stats, TEMPLATES, cloneBp, typeOf, type BoatStats, type Blueprint } from '../build/blueprint'
+import type { PlaceError } from '../build/editor'
 import { buyBlock, buyUpgrade, unlockPart, upgradeCost, blockPack, applyFind, type Find } from '../economy/economy'
 import { platform } from '../platform/bridge'
 import { meta, ACHIEVEMENTS, dailyReward } from '../meta/meta'
@@ -78,6 +78,7 @@ export class UI {
           ${(s.bestSection[this.game.world] ?? 0) > 0 ? `<div class="best">${t('best', { s: t('progress', { n: s.bestSection[this.game.world] }) })}</div>` : ''}
           <button class="primary big" data-a="go" id="btn-go">${icon('play')} ${t('go')}</button>
           <div class="row">
+            <button data-a="endless" id="btn-endless">${icon('wave')}${t('endless')}</button>
             <button data-a="build" id="btn-build">${icon('hammer')}${t('build')}</button>
             <button data-a="shop" id="btn-shop">${icon('cart')}${t('shop')}</button>
             <button data-a="passengers">${icon('paw')}${t('passengers')}</button>
@@ -137,7 +138,7 @@ export class UI {
         <span class="cnt" id="cnt-${id}">0</span>${blockIcon(BLOCKS[id].color, id)}<span>${t('b_' + id)}</span></button>`).join('')
     return `
       ${this.topbar(`<div class="chip small" id="budget"></div>`)}
-      <div class="buildinfo"><div class="float" id="float"></div></div>
+      <div class="buildinfo"><div class="float" id="float"></div><div class="bstats" id="bstats"></div></div>
       <div class="tools">
         <button class="round ${ed.tool === 'erase' ? 'on' : ''}" data-a="tool" data-v="erase" id="t-erase" aria-label="${t('erase')}">${icon('eraser')}</button>
         <button class="round" data-a="rotate" aria-label="${t('rotate')}">${icon('rotate')}</button>
@@ -167,10 +168,23 @@ export class UI {
       const c = document.getElementById('cnt-' + id)
       if (!c) continue
       const left = owned(this.s, id) - (used[id] ?? 0)
-      c.textContent = String(left)
-      document.getElementById('bb-' + id)!.classList.toggle('empty', left <= 0)
+      // nothing left: show the price, placing buys a piece
+      c.innerHTML = left > 0 ? String(left) : `${icon('coin', 'ic xs')}${BLOCKS[id].price}`
+      c.classList.toggle('price', left <= 0)
+      document.getElementById('bb-' + id)!.classList.toggle('empty', left <= 0 && this.s.gold < BLOCKS[id].price)
     }
     this.renderFloat(document.getElementById('float'), st, this.game.passengerList().length)
+    const bs = document.getElementById('bstats')
+    if (bs) {
+      const hp = Math.round(ed.bp.blocks.reduce((sum, b) => sum + BLOCKS[typeOf(b)].hp, 0) * hullMultiplier(this.s.upgrades.hull))
+      const steer = st.rudders >= 2 ? 3 : st.rudders === 1 ? 2 : 1
+      const dots = (n: number) => [1, 2, 3].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')
+      const cap = st.seats + st.cages * 3
+      bs.innerHTML = `<span class="st" title="${t('stat_hp')}">${icon('heart')} ${fmt(hp)}</span>
+        <span class="st" title="${t('stat_steer')}">${icon('rotate')}<span class="dots">${dots(steer)}</span></span>
+        <span class="st" title="${t('stat_power')}">${icon('rocket')} ${st.motors}${st.rockets ? `+${st.rockets}` : ''}</span>
+        <span class="st" title="${t('seats')}">${icon('seat')} ${cap}${st.deckSpots ? `+${st.deckSpots}` : ''}</span>`
+    }
     if (err) this.toast(err === 'part_limit' ? t('part_limit', { n: BLOCKS[ed.selected].maxPerBoat }) : t(err))
     this.refreshGold()
   }
@@ -246,7 +260,7 @@ export class UI {
 
   // ---------------------------------------------------------------- ride
   private rideHtml() {
-    const segs = Array.from({ length: 10 }, (_, i) => `<div class="seg"><i id="seg-${i}"></i></div>`).join('')
+    const segs = this.game.endless ? '' : Array.from({ length: 10 }, (_, i) => `<div class="seg"><i id="seg-${i}"></i></div>`).join('')
     const ride = this.game.ride
     const rockets = ride ? ride.boat.rocketCharges : 0
     return `
@@ -274,7 +288,9 @@ export class UI {
       el.style.width = `${Math.max(0, Math.min(1, (s - a) / (b - a))) * 100}%`
     }
     const sec = document.getElementById('ride-sec')
-    if (sec) sec.textContent = `${t('progress', { n: Math.max(1, ride.section) })} · ${t(`sec_${this.game.world}_${Math.max(1, ride.section)}`)}`
+    if (sec) sec.textContent = this.game.endless
+      ? `${t('distance', { m: fmt(Math.max(0, s)) })} · ${t('best_m', { m: fmt(this.s.endlessBest[this.game.world] ?? 0) })}`
+      : `${t('progress', { n: Math.max(1, ride.section) })} · ${t(`sec_${this.game.world}_${Math.max(1, ride.section)}`)}`
     const g = document.getElementById('ride-gold')
     if (g) g.textContent = fmt(ride.goldSections + ride.goldAnimals + ride.goldCoins)
     const hp = document.getElementById('ride-hp')
@@ -328,7 +344,7 @@ export class UI {
     return `<div class="backdrop"><div class="modal">
       <header><h2>${t(titleKey)}</h2></header>
       <div class="body">
-        <div class="center"><div class="chip">${icon('flag')} ${t('reached')}: ${t('section', { n: r.section })}</div> ${r.newBest ? `<div class="chip small" style="background:#ffd34d">${icon('star')} ${t('new_record')}</div>` : ''}</div>
+        <div class="center"><div class="chip">${icon('flag')} ${r.endless ? t('distance', { m: fmt(r.distance) }) : `${t('reached')}: ${t('section', { n: r.section })}`}</div> ${r.newBest ? `<div class="chip small" style="background:#ffd34d">${icon('star')} ${t('new_record')}</div>` : ''}</div>
         <div class="lines">
           <div><span>${t('sections_gold')}</span><span>${fmt(r.sectionGold)}</span></div>
           <div><span>${t('animals_gold')}</span><span>${fmt(r.animalGold)}</span></div>
@@ -539,15 +555,33 @@ export class UI {
       </footer></div></div>`
   }
 
-  private templatesHtml() {
+  /** What it costs to build a design now, or why it can't be built. */
+  private designQuote(bp: Blueprint): { cost: number; reason: string } {
     const rules = this.game.editorRules()
+    const [W, L, H] = rules.dims
+    if (bp.blocks.some((b) => b[0] >= W || b[2] >= L || b[1] >= H)) return { cost: 0, reason: t('needs_shipyard') }
+    if (bp.blocks.length > rules.budget) return { cost: 0, reason: t('budget_full') }
+    let cost = 0
+    for (const [id, n] of Object.entries(countByType(bp))) {
+      const bid = id as BlockId
+      if (!canUse(this.s, bid)) return { cost: 0, reason: `${icon('lock')} ${t('b_' + bid)}` }
+      if (n! > BLOCKS[bid].maxPerBoat) return { cost: 0, reason: t('part_limit', { n: BLOCKS[bid].maxPerBoat }) }
+      cost += Math.max(0, n! - owned(this.s, bid)) * BLOCKS[bid].price
+    }
+    if (cost > this.s.gold) return { cost, reason: t('not_enough') }
+    return { cost, reason: '' }
+  }
+
+  private templatesHtml() {
     const tpl = TEMPLATES.map((tp) => {
-      const fits = Editor.fits(tp.make(), rules)
-      return `<div class="slotrow"><span class="nm">${t('t_' + tp.id)}</span>${fits ? '' : `<span class="lockmsg" style="color:var(--red);font-size:12px">${t('missing_blocks')}</span>`}
-        <button class="primary" data-a="tpl" data-v="${tp.id}" ${fits ? '' : 'disabled'}>${t('load_slot')}</button></div>`
+      const q = this.designQuote(tp.make())
+      return `<div class="slotrow"><span class="nm">${t('t_' + tp.id)}<span class="sub">${tp.make().blocks.length} ${t('tab_blocks')}</span></span>
+        ${q.reason ? `<span class="lockmsg" style="color:var(--red);font-size:12px">${q.reason}</span>` : ''}
+        <button class="primary" data-a="tpl" data-v="${tp.id}" ${q.reason ? 'disabled' : ''}>${q.cost > 0 ? `${icon('cart')} ${icon('coin')}${fmt(q.cost)}` : t('load_slot')}</button></div>`
     }).join('')
     const slots = this.s.slots.map((sl, i) => {
-      const fits = sl ? Editor.fits(sl, rules) : false
+      const q = sl ? this.designQuote(sl) : null
+      const fits = !!q && !q.reason
       return `<div class="slotrow"><span class="nm">${i + 1}. ${sl ? `${sl.blocks.length} ${t('tab_blocks')}` : t('empty_slot')}</span>
         <button class="blue" data-a="slot-save" data-v="${i}">${icon('save')}</button>
         <button class="primary" data-a="slot-load" data-v="${i}" ${sl && fits ? '' : 'disabled'}>${t('load_slot')}</button></div>`
@@ -578,6 +612,7 @@ export class UI {
         g.quickStart()
         break
       case 'passengers': g.openBoarding(); break
+      case 'endless': g.startEndless(); break
       case 'result-again': {
         g.finalizeResult()
         if (s.tutorial === 1) this.setTutorial(2)
@@ -675,9 +710,34 @@ export class UI {
       case 'color': if (g.editor) { g.editor.color = Number(v); this.openModal('colors') } break
       case 'paintmode': if (g.editor) { g.editor.tool = g.editor.tool === 'paint' ? 'place' : 'paint'; this.closeModal(); this.show('build') } break
       case 'templates': this.openModal('templates'); break
-      case 'tpl': { const tp = TEMPLATES.find((x) => x.id === v)!; g.editor?.load(tp.make()); this.closeModal(); break }
+      case 'tpl': {
+        const tp = TEMPLATES.find((x) => x.id === v)!
+        const bp = tp.make()
+        if (this.designQuote(bp).reason || !g.editor) break
+        for (const [id, n] of Object.entries(countByType(bp))) {
+          const missing = n! - owned(s, id as BlockId)
+          if (missing > 0) buyBlock(s, id as BlockId, missing)
+        }
+        persist(s)
+        g.editor.load(bp)
+        this.closeModal()
+        this.updateBuild()
+        break
+      }
       case 'slot-save': if (g.editor) { s.slots[Number(v)] = cloneBp(g.editor.bp); persist(s); this.openModal('templates') } break
-      case 'slot-load': { const sl = s.slots[Number(v)]; if (sl && g.editor) { g.editor.load(sl); this.closeModal() } break }
+      case 'slot-load': {
+        const sl = s.slots[Number(v)]
+        if (!sl || !g.editor || this.designQuote(sl).reason) break
+        for (const [id, n] of Object.entries(countByType(sl))) {
+          const missing = n! - owned(s, id as BlockId)
+          if (missing > 0) buyBlock(s, id as BlockId, missing)
+        }
+        persist(s)
+        g.editor.load(sl)
+        this.closeModal()
+        this.updateBuild()
+        break
+      }
       case 'clear-boat': g.editor?.clear(); this.closeModal(); break
       case 'test': g.startTest(); break
       case 'endtest': g.endTest(); break
@@ -719,7 +779,7 @@ export class UI {
         break
       }
       case 'result-continue': {
-        const finished = g.result?.reason === 'finish'
+        const finished = g.result?.reason === 'finish' && !g.result.endless
         g.finalizeResult()
         if (s.tutorial === 1) this.setTutorial(2)
         if (finished) g.goToHarbor()
