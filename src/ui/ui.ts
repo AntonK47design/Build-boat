@@ -1088,7 +1088,7 @@ export class UI {
     const r = target.getBoundingClientRect()
     if (!r.width) { this.hand.style.display = 'none'; return }
     this.hand.style.display = 'block'
-    this.hand.style.left = `${r.left + r.width * (target.id === 'btn-newworld' ? 0.88 : 0.55)}px`
+    this.hand.style.left = `${r.left + r.width * (target.id === 'btn-newworld' || target.id === 'btn-upgradecall' ? 0.88 : 0.55)}px`
     this.hand.style.top = `${r.top + r.height * 0.45}px`
   }
 
