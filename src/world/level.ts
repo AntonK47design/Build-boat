@@ -471,6 +471,27 @@ function ensurePassable(sec: SectionSpec) {
   }
 }
 
+const MOVERS = new Set<ObstacleSpec['type']>(['log', 'croc', 'swing', 'floe'])
+const BLOCKERS = new Set<ObstacleSpec['type']>(['rock', 'whirl', 'snag', 'ramp'])
+
+/**
+ * One problem at a time: moving obstacles keep 12 m from each other and
+ * 6 m from static ones; extra ones (later in the list) are dropped.
+ */
+function spaceMovers(sec: SectionSpec) {
+  const keep: ObstacleSpec[] = []
+  for (const o of sec.obstacles) {
+    if (MOVERS.has(o.type)) {
+      const clash = keep.some((k) => (MOVERS.has(k.type) && Math.abs(k.at - o.at) < 12) || (BLOCKERS.has(k.type) && Math.abs(k.at - o.at) < 6))
+      if (clash) continue
+    } else if (BLOCKERS.has(o.type)) {
+      if (keep.some((k) => MOVERS.has(k.type) && Math.abs(k.at - o.at) < 6)) continue
+    }
+    keep.push(o)
+  }
+  sec.obstacles = keep
+}
+
 export function densify(spec: WorldSpec) {
   if ((spec as { _dense?: boolean })._dense) return
   ;(spec as { _dense?: boolean })._dense = true
@@ -489,7 +510,7 @@ export function densify(spec: WorldSpec) {
       const r = rnd()
       const cand: ObstacleSpec[] = []
       if (r < 0.22 + k * 0.03) {
-        cand.push(log(at, (rnd() - 0.5) * 0.4, 0.35 + rnd() * 0.2, 0.8 + k * 0.1 + rnd() * 0.4, 4 + Math.round(rnd() * 2)))
+        cand.push(log(at, (rnd() - 0.5) * 0.4, 0.35 + rnd() * 0.2, 0.8 + k * 0.1 + rnd() * 0.4, 4))
       } else if (r < 0.55 && k >= 2 && w >= 15) {
         // rock pair with a gap
         const gap = (rnd() - 0.5) * 0.8
@@ -503,5 +524,6 @@ export function densify(spec: WorldSpec) {
     }
     for (const o of sec.obstacles) if (o.type === 'log') o.speed *= 1.5
     ensurePassable(sec)
+    spaceMovers(sec)
   })
 }
