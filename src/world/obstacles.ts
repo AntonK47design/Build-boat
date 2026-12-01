@@ -244,16 +244,20 @@ export class Obstacles {
             }
           }
         } else if (o.type === 'ramp') {
-          const lat = o.lat * (sm.w / 2 - 1)
-          const p = river.point(s, lat, 0.2)
+          // long, shallow slab: starts 1.4 m under water (below any hull) and ends
+          // 1 m above it, so boats slide up instead of hitting its edge
+          const len = 10, angle = 0.24, thick = 0.6
+          const width = Math.max(o.width, 6.5)
+          const lat = Math.max(-(sm.w / 2 - width / 2 - 0.5), Math.min(sm.w / 2 - width / 2 - 0.5, o.lat * (sm.w / 2 - 1)))
+          const p = river.point(s, lat, -0.2 - thick / 2 / Math.cos(angle))
           const qy = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -sm.th)
-          const q = qy.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.22))
+          const q = qy.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), angle))
           const c = phys.world.createCollider(
-            RAPIER.ColliderDesc.cuboid(o.width / 2, 0.3, 3.1).setTranslation(p.x, p.y, p.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(0),
+            RAPIER.ColliderDesc.cuboid(width / 2, thick / 2, len / 2).setTranslation(p.x, p.y, p.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(0),
             fixed,
           )
           phys.tag(c, { kind: 'ramp' })
-          const mesh = new THREE.Mesh(new THREE.BoxGeometry(o.width, 0.6, 6.2), rampMat)
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, thick, len), rampMat)
           mesh.position.copy(p)
           mesh.quaternion.copy(q)
           mesh.receiveShadow = true
