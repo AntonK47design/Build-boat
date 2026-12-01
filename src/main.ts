@@ -1,7 +1,8 @@
 import './ui/style.css'
 import { platform } from './platform/bridge'
 import { setLanguage } from './i18n'
-import { loadSave } from './core/save'
+import { loadSave, persist } from './core/save'
+import { telemetry } from './meta/telemetry'
 import { audio } from './audio/audio'
 
 const bar = document.getElementById('load-bar') as HTMLElement
@@ -44,6 +45,8 @@ async function boot() {
     document.getElementById('loader')!.classList.add('hide')
     setTimeout(() => document.getElementById('loader')?.remove(), 500)
     platform.gameReady()
+    telemetry.start(save)
+    persist(save)
     // returning players: show today's reward
     if (save.tutorial >= 4 && meta.dailyOk && meta.daily.claimable) ui.openModal('meta')
   })

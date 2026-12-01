@@ -9,7 +9,7 @@ import { Features } from '../world/features'
 import { Environment } from '../render/sky'
 import { WORLDS, densify } from '../world/level'
 import {
-  ANIMALS, BLOCKS, BURN_DPS, CAGE_SLOTS, CANNON_COOLDOWN, CANNON_RANGE, FIREBALL_DAMAGE, FIREPROOF, GEYSER_DPS, HEAT_RESISTANT, ICE_MELT_DPS, DECK_BONUS, GOLD_BLOCK_BONUS, GOLD_BLOCK_MAX, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
+  ANIMALS, BLOCKS, BURN_DPS, DAMAGE_MIN_SPEED, CAGE_SLOTS, CANNON_COOLDOWN, CANNON_RANGE, FIREBALL_DAMAGE, FIREPROOF, GEYSER_DPS, HEAT_RESISTANT, ICE_MELT_DPS, DECK_BONUS, GOLD_BLOCK_BONUS, GOLD_BLOCK_MAX, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
   WORLD_FACTOR, WORLD_UNLOCK_SECTION, magnetRange, sectionGold, type AnimalId, type BlockId,
 } from '../config/data'
 import { blockBudget, canUse, ensureInventoryCovers, migrateDims, owned, persist, plateDims, type SaveData } from './save'
@@ -20,6 +20,7 @@ import { audio, vibrate } from '../audio/audio'
 import { applyFind, blockPack, buyBlock, harborChest, type Find } from '../economy/economy'
 import type { UI } from '../ui/ui'
 import { meta } from '../meta/meta'
+import { telemetry } from '../meta/telemetry'
 
 export type Mode = 'dock' | 'build' | 'board' | 'ride' | 'test' | 'result' | 'harbor'
 export type EndReason = 'finish' | 'sunk' | 'destroyed' | 'stuck' | 'quit'
@@ -72,6 +73,7 @@ interface Ride {
   startedAt: number
   bubble: THREE.Mesh | null
   boostFx: number
+  stats: { ticks: number; steerTicks: number; firstSteer: number; hits: number; boosts: number; pads: number; slalom: number }
   speed: number
   frogJumped: Set<number>
   cannonCd: number
@@ -282,8 +284,9 @@ export class Game {
     this.stage.scene.add(this.editor.group)
     this.orbit = { yaw: 0.7, pitch: 0.7, dist: Math.max(11, plateDims(this.save)[1] * 1.6) }
     this.editor.onChange = (err) => this.ui.updateBuild(err)
-    this.editor.onPlaced = () => { this.buildPlaced++; this.ui.onBlockPlaced() }
+    this.editor.onPlaced = () => { this.buildPlaced++; telemetry.first('build_first_block'); this.ui.onBlockPlaced() }
     this.buildStart = performance.now()
+    telemetry.send('build_enter', { blocks: this.save.boat.blocks.length, gold: this.save.gold })
     this.buildPlaced = this.buildRemoved = 0
     this.ui.show('build')
   }
@@ -301,6 +304,7 @@ export class Game {
 
   /** "Testen": 5 s in still water, no damage. */
   startTest() {
+    telemetry.send('build_test')
     if (!this.editor) return
     const bp = cloneBp(this.editor.bp)
     if (!bp.blocks.length) return
@@ -368,6 +372,7 @@ export class Game {
     this.startRideInternal(cloneBp(this.save.boat), animals, true)
     const st = stats(this.save.boat)
     if (st.blocks >= 100 && meta.unlock(this.save, 'boat_100')) this.ui.toastAchievement('boat_100')
+    telemetry.first('first_ride_start', { mode: this.endless ? 'endless' : 'adventure' })
     platform.track('run_start', { world: this.world, blocks: st.blocks, passengers: animals.length })
     platform.message('level_started', this.world)
     audio.music(`ride_${Math.min(4, this.world)}` as 'ride_1')
@@ -409,7 +414,7 @@ export class Game {
     this.ride = {
       boat, visual, riderMeshes, time: 0, section: 0, goldSections: 0, goldAnimals: 0, goldCoins: 0, coins: 0,
       checkpointS: s, sinkT: 0, stuckT: 0, stuckRef: s, repaired: this.ride?.repaired ?? false, ended: false,
-      animals, hits: [], shake: 0, startedAt: performance.now(), frogJumped: new Set(), cannonCd: 0, bubble: null, boostFx: 0, speed: 0,
+      animals, hits: [], shake: 0, startedAt: performance.now(), frogJumped: new Set(), cannonCd: 0, bubble: null, boostFx: 0, speed: 0, stats: this.ride?.stats ?? { ticks: 0, steerTicks: 0, firstSteer: -1, hits: 0, boosts: 0, pads: 0, slalom: 0 },
     }
     this.acc = 0
   }
@@ -498,6 +503,14 @@ export class Game {
     const dt = Math.min(0.1, (now - this.last) / 1000)
     this.last = now
     this.stage.trackFps(dt)
+    if (this.mode === 'ride' && !this.perfSent) {
+      this.perfT += dt
+      this.perfFrames++
+      if (this.perfT > 10) {
+        this.perfSent = true
+        telemetry.send('perf', { fps: Math.round(this.perfFrames / this.perfT), quality: this.stage.quality, dpr: Math.round(this.stage.renderer.getPixelRatio() * 10) / 10, w: innerWidth, h: innerHeight, desktop: platform.isDesktop })
+      }
+    }
     const frozen = this.paused || this.userPaused || platform.paused
     if (!frozen) this.update(dt)
     this.stage.render()
@@ -541,11 +554,22 @@ export class Game {
   private fixedStep() {
     const ride = this.ride!
     const steer = this.steerInput()
+    if (this.mode === 'ride') {
+      ride.stats.ticks++
+      if (steer !== 0) {
+        ride.stats.steerTicks++
+        if (ride.stats.firstSteer < 0) {
+          ride.stats.firstSteer = ride.time
+          telemetry.first('first_steer', { after_s: Math.round(ride.time * 10) / 10 })
+        }
+      }
+    }
     const boost = this.boostQueued
     this.boostQueued = false
     const hadRocket = ride.boat.rocketTime > 0
     ride.boat.step(FIXED_DT, this.river, this.mode === 'ride' ? steer : 0, boost && this.mode === 'ride')
     if (!hadRocket && ride.boat.rocketTime > 0) {
+      ride.stats.boosts++
       audio.play('rocket')
       this.ui.updateRideHud()
     }
@@ -583,6 +607,7 @@ export class Game {
         ride.shake = Math.min(0.6, ride.shake + 0.4)
         vibrate(80, this.save.settings.vibration)
       }
+      if (speed > DAMAGE_MIN_SPEED) ride.stats.hits++
       if (speed > HARD_HIT_SPEED) {
         b.checkRiders(true)
         ride.shake = Math.min(0.6, ride.shake + 0.35)
@@ -774,6 +799,7 @@ export class Game {
       if (pad.used || boat.s < pad.s - 1.5 || boat.s > pad.s + 2) continue
       if (Math.abs(boat.lat - pad.lat) > 2.8) continue
       pad.used = true
+      ride.stats.pads++
       const tan = this.river.tangent(boat.s)
       const m = boat.body.mass()
       boat.body.applyImpulse({ x: tan.x * m * 7, y: m * 0.8, z: tan.z * m * 7 }, true)
@@ -786,6 +812,7 @@ export class Game {
       if (g.passed || g.missed || boat.s < g.s || boat.s > g.s + 6) continue
       if (Math.abs(boat.lat - g.lat) < g.gap / 2) {
         g.passed = true
+        ride.stats.slalom++
         ride.goldCoins += 3 * this.wf
         audio.play('coin')
         this.ui.toastGold(3 * this.wf)
@@ -833,6 +860,9 @@ export class Game {
     }
   }
 
+  private perfSent = false
+  private perfT = 0
+  private perfFrames = 0
   private dot = new Map<number, number>()
 
   /** Damage over time, applied in chunks so effects don't fire every frame. */
@@ -1007,6 +1037,16 @@ export class Game {
     res.total = Math.round((res.sectionGold + res.animalGold + res.coinGold + res.arrivalGold) * (1 + res.goldBonus))
     this.result = res
     this.mode = 'result'
+    // sent when the ride ends, so it isn't lost if the tab closes on the result screen
+    const st = ride.stats
+    telemetry.send('run_end', {
+      reason, world: this.world, section: res.section, passengers_saved: res.rescued, passengers: res.passengers,
+      gold: res.total, endless: this.endless, distance: Math.max(0, Math.round(ride.boat.s)),
+      duration: Math.round(ride.time), steer_pct: st.ticks ? Math.round(st.steerTicks / st.ticks * 100) : 0,
+      first_steer_s: st.firstSteer < 0 ? -1 : Math.round(st.firstSteer * 10) / 10,
+      hits: st.hits, blocks_lost: ride.boat.blocks.length - ride.boat.aliveCount, boosts: st.boosts, pads: st.pads, slalom_gates: st.slalom,
+      coins: ride.coins, repaired: ride.repaired, ride_no: this.save.rides + 1,
+    })
     platform.message(reason === 'finish' ? 'level_completed' : 'level_failed', this.world)
     if (reason === 'finish') {
       audio.music('victory')
@@ -1058,10 +1098,6 @@ export class Game {
     if (res.reason === 'finish' && res.noBlockLoss) un('harbor_no_block_loss')
     if (res.reason === 'finish' && res.rescued >= 8) un('harbor_8_animals')
     for (const id of got) this.ui.toastAchievement(id)
-    platform.track('run_end', {
-      reason: res.reason, world: 1, section: res.section, passengers_saved: res.rescued,
-      gold: res.total * (res.doubled ? 2 : 1),
-    })
     persist(s)
     this.result = null
   }

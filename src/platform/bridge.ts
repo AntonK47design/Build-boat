@@ -133,9 +133,12 @@ class Platform {
     if (this.leaderboardType === 'native_popup') B().leaderboards.showNativePopup(id).catch(() => {})
   }
 
+  /** Fields added to every analytics event (session time, session number, ...). */
+  commonFields: () => Record<string, string | number | boolean> = () => ({})
+
   track(event: string, data?: Record<string, string | number | boolean>) {
     if (!this.ready) return
-    try { B().analytics.send(event, data) } catch { /* analytics optional */ }
+    try { B().analytics.send(event, { ...this.commonFields(), ...(data ?? {}) }) } catch { /* analytics optional */ }
   }
 }
 

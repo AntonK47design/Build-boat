@@ -47,6 +47,26 @@ bundled locally) and `playgama-bridge-config.json` sit side by side.
 | UI | HTML/CSS overlay, own icon set, portrait + landscape, touch/mouse/keyboard, 44 px touch targets, English (German strings kept in `src/i18n/de.json`, disabled), settings (music, effects, vibration, graphics low/medium/high/auto) |
 | Tutorial | 4 steps: hand on "Set sail", steering arrows, shop → buy 5 wood, place 3 blocks |
 
+## Analytics (Bridge analytics, no external services)
+Every event carries `t` (seconds since `game_ready`), `sess` (session number), `rides` and `new_player`.
+
+| Event | When / fields |
+| ----- | ------------- |
+| `load_done` | `game_ready` sent; `ms` = load time |
+| `session_tick` | at 15/30/60/120/180/300/600/900 s; `where` = current screen or modal (drop-off curve) |
+| `screen_*`, `modal_*` | first time a screen / modal is opened in the session |
+| `menu_pick` | start menu choice: adventure / endless |
+| `first_ride_start`, `first_steer` | first ride of the session, first steering input (`after_s`) |
+| `run_start` / `run_end` | GDD fields + duration, steer_pct, first_steer_s, hits, blocks_lost, boosts, pads, slalom_gates, coins, distance, ride_no |
+| `section_reached`, `world_unlocked`, `endless_start/end` | progress |
+| `result_action` | again / dock / harbor after a ride |
+| `ad_offer`, `ad_click`, `rewarded` | rewarded offers shown, clicked, result |
+| `tutorial_step` | tutorial progress |
+| `build_enter`, `build_first_block`, `build_test`, `design_loaded`, `build_exit`, `item_bought` | build funnel and economy |
+| `daily_claimed`, `task_claimed`, `settings_changed`, `pause` | retention and settings |
+| `perf` | average fps over the first 10 s of riding, quality, dpr, screen size, desktop |
+| `js_error` | uncaught errors (max 6 per session) |
+
 ## Not in this build
 - Audio files (the GDD forbids generated sound; see `CREDITS.md`).
 - Remote Config for prices (all values live in `src/config/data.ts`).

@@ -11,6 +11,7 @@ import type { PlaceError } from '../build/editor'
 import { buyBlock, buyUpgrade, unlockPart, upgradeCost, blockPack, applyFind, type Find } from '../economy/economy'
 import { platform } from '../platform/bridge'
 import { meta, ACHIEVEMENTS, dailyReward } from '../meta/meta'
+import { telemetry } from '../meta/telemetry'
 import { WORLDS } from '../world/level'
 import { audio } from '../audio/audio'
 
@@ -70,6 +71,13 @@ export class UI {
 
   // ================================================================ screens
   show(screen: Screen) {
+    telemetry.where = screen
+    telemetry.first('screen_' + screen)
+    if (screen === 'result' && this.game.result) {
+      const r = this.game.result
+      if (platform.rewardedSupported && r.total > 0) telemetry.send('ad_offer', { placement: 'gold_x2' })
+      if (platform.rewardedSupported && r.canRepair) telemetry.send('ad_offer', { placement: 'repair_continue' })
+    }
     this.screen = screen
     this.closeModal()
     const s = this.s
@@ -121,7 +129,7 @@ export class UI {
     this.layer.innerHTML = html
     if (screen === 'build') this.updateBuild()
     if (screen === 'ride') this.updateRideHud()
-    if (screen === 'dock') this.updateCrate()
+    if (screen === 'dock') { this.updateCrate(); if (platform.rewardedSupported) telemetry.first('ad_offer_crate') }
     this.updateHand()
   }
 
@@ -518,6 +526,7 @@ export class UI {
 
   // ================================================================ modals
   openModal(kind: ModalKind) {
+    if (kind && kind !== this.modal) { telemetry.where = `${this.screen}:${kind}`; telemetry.first('modal_' + kind) }
     this.modal = kind
     let html = ''
     if (kind === 'shop') html = this.shopHtml()
@@ -677,6 +686,7 @@ export class UI {
         break
       case 'passengers': g.openBoarding(); break
       case 'pick': {
+        telemetry.send('menu_pick', { choice: v === 'go' ? 'adventure' : 'endless' })
         // chosen half grows to full screen, then the ride starts
         const split = document.getElementById('split')
         const chosen = document.querySelector(`.half[data-v="${v}"]`)
@@ -689,6 +699,7 @@ export class UI {
       }
       case 'endless': g.startEndless(); break
       case 'result-again': {
+        telemetry.send('result_action', { action: 'again', reason: g.result?.reason ?? '' })
         g.finalizeResult()
         if (s.tutorial === 1) this.setTutorial(2)
         platform.interstitial('after_result')
@@ -712,12 +723,17 @@ export class UI {
       case 'rank-popup': platform.showLeaderboardPopup(v!); break
       case 'claim-daily': {
         const id = await meta.claimDaily(s)
+        if (id) telemetry.send('daily_claimed', { reward: id })
         if (id) { audio.play('chest'); this.toast(t('claimed'), 'gold') }
         this.openModal('meta')
         break
       }
       case 'claim-task':
-        if (await meta.claimTask(s, v!)) { audio.play('coin'); this.toast(t('claimed'), 'gold') }
+        if (await meta.claimTask(s, v!)) {
+          telemetry.send('task_claimed', { id: v! })
+          audio.play('coin')
+          this.toast(t('claimed'), 'gold')
+        }
         this.openModal('meta')
         break
       case 'pick-world': {
@@ -795,6 +811,7 @@ export class UI {
         const tp = TEMPLATES.find((x) => x.id === v)!
         const bp = tp.make()
         if (this.designQuote(bp).reason || !g.editor) break
+        telemetry.send('design_loaded', { id: tp.id, cost: this.designQuote(bp).cost })
         for (const [id, n] of Object.entries(countByType(bp))) {
           const missing = n! - owned(s, id as BlockId)
           if (missing > 0) buyBlock(s, id as BlockId, missing)
@@ -841,6 +858,7 @@ export class UI {
       case 'quit-ride': this.setPaused(false); g.endRide('quit'); break
       // ---------------- result
       case 'ad-x2': {
+        telemetry.send('ad_click', { placement: 'gold_x2' })
         if (this.resultBusy || !g.result) break
         this.resultBusy = true
         const ok = await platform.rewarded('gold_x2')
@@ -850,6 +868,7 @@ export class UI {
         break
       }
       case 'ad-repair': {
+        telemetry.send('ad_click', { placement: 'repair_continue' })
         if (this.resultBusy) break
         this.resultBusy = true
         const ok = await platform.rewarded('repair_continue')
@@ -860,6 +879,7 @@ export class UI {
         break
       }
       case 'result-continue': {
+        telemetry.send('result_action', { action: g.result?.reason === 'finish' && !g.result.endless ? 'harbor' : 'dock', reason: g.result?.reason ?? '' })
         const finished = g.result?.reason === 'finish' && !g.result.endless
         g.finalizeResult()
         if (s.tutorial === 1) this.setTutorial(2)
@@ -885,6 +905,7 @@ export class UI {
       // ---------------- settings
       case 'set': {
         const [k, val] = v!.split(':') as ['music' | 'sfx' | 'vibration', string]
+        telemetry.send('settings_changed', { setting: k, value: val === '1' })
         s.settings[k] = val === '1'
         audio.musicOn = s.settings.music
         audio.sfxOn = s.settings.sfx
@@ -895,6 +916,7 @@ export class UI {
       }
       case 'mute': {
         const on = !(s.settings.music || s.settings.sfx)
+        telemetry.send('settings_changed', { setting: 'mute', value: !on })
         s.settings.music = s.settings.sfx = on
         audio.musicOn = audio.sfxOn = on
         audio.applyMute()
@@ -904,6 +926,7 @@ export class UI {
         break
       }
       case 'gfx':
+        telemetry.send('settings_changed', { setting: 'graphics', value: v! })
         s.settings.graphics = v as 'auto'
         g.stage.setMode(s.settings.graphics)
         persist(s)
@@ -920,6 +943,7 @@ export class UI {
   }
 
   setPaused(p: boolean) {
+    if (p) telemetry.send('pause', { where: this.screen })
     this.game.userPaused = p
     audio.setPaused(p)
     if (p) { this.openModal('pause'); platform.message('level_paused', 1) }

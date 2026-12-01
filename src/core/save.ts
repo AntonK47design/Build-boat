@@ -28,6 +28,7 @@ export interface SaveData {
   specialColors: number[]
   chestsOpened: Record<number, number>
   rides: number
+  sessions?: number
   tutorial: number // 0..4 (4 = done)
   rescued: number
   bestTime: Record<number, number>
