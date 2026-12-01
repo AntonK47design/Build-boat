@@ -251,5 +251,6 @@
   "distance": "{m} m",
   "best_m": "Best {m} m",
   "more": "More tools",
-  "task_done": "Task complete"
+  "task_done": "Task complete",
+  "upgrades": "Upgrades"
 }

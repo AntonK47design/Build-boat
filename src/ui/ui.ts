@@ -28,7 +28,7 @@ export class UI {
   private toasts: HTMLElement
   private hand: HTMLElement
   modal: ModalKind = null
-  private shopTab: 'blocks' | 'parts' | 'upgrades' = 'blocks'
+  private shopTab: 'blocks' | 'parts' | 'upgrades' = 'parts'
   private steeredTime = 0
   private tutPlaced = 0
   private resultBusy = false
@@ -85,7 +85,6 @@ export class UI {
           <div class="row">
             <button data-a="endless" id="btn-endless">${icon('wave')}${t('endless')}</button>
             <button data-a="build" id="btn-build">${icon('hammer')}${t('build')}</button>
-            <button data-a="shop" id="btn-shop">${icon('cart')}${t('shop')}</button>
             <button data-a="passengers">${icon('paw')}${t('passengers')}</button>
             ${meta.dailyOk || meta.tasksOk || meta.achOk ? `<button data-a="meta" id="btn-meta" class="badge-host">${icon('star')}${t('goals')}${meta.hasClaimable ? '<i class="badge"></i>' : ''}</button>` : ''}
           </div>
@@ -153,8 +152,12 @@ export class UI {
     const items = BLOCK_DISPLAY.filter((id) => canUse(this.s, id)).map((id) => `
       <button data-a="sel" data-v="${id}" class="${ed.selected === id ? 'sel' : ''}" id="bb-${id}" title="${t('b_' + id)}">
         <span class="cnt" id="cnt-${id}">0</span>${blockIcon(BLOCKS[id].color, id)}<span>${t('b_' + id)}</span></button>`).join('')
+      // parts that can be unlocked now: shown locked with their unlock price
+      + BLOCK_DISPLAY.filter((id) => BLOCKS[id].kind === 'part' && isAvailable(this.s, id) && !canUse(this.s, id)).map((id) => `
+      <button data-a="locked" data-v="${id}" class="locked" title="${t('unlock')} ${t('b_' + id)}">
+        <span class="cnt price">${icon('lock', 'ic xs')}${fmt(BLOCKS[id].unlockPrice)}</span>${blockIcon(BLOCKS[id].color, id)}<span>${t('b_' + id)}</span></button>`).join('')
     return `
-      ${this.topbar(`<div class="chip small" id="budget"></div>`)}
+      ${this.topbar(`<div class="chip small" id="budget"></div><button class="chip small upg" data-a="shop" id="btn-shop">${icon('cart')} ${t('upgrades')}</button>`)}
       <div class="buildinfo"><div class="float" id="float"></div><div class="bstats" id="bstats"></div></div>
       <div class="tools">
         <button class="round" data-a="undo" aria-label="${t('undo')}">${icon('undo')}</button>
@@ -536,9 +539,8 @@ export class UI {
       }).join('')
     }
     return `<div class="backdrop"><div class="modal" style="width:min(720px,100%)">
-      <header><h2>${t('shop')}</h2><div class="chip" id="gold">${icon('coin')}<span>${fmt(s.gold)}</span></div><button class="round" data-a="close" id="btn-close">${icon('close')}</button></header>
+      <header><h2>${icon('cart')} ${t('upgrades')}</h2><div class="chip" id="gold">${icon('coin')}<span>${fmt(s.gold)}</span></div><button class="round" data-a="close" id="btn-close">${icon('close')}</button></header>
       <div class="tabs">
-        <button class="${tab === 'blocks' ? 'on' : ''}" data-a="tab" data-v="blocks">${t('tab_blocks')}</button>
         <button class="${tab === 'parts' ? 'on' : ''}" data-a="tab" data-v="parts">${t('tab_parts')}</button>
         <button class="${tab === 'upgrades' ? 'on' : ''}" data-a="tab" data-v="upgrades">${t('tab_upgrades')}</button>
       </div>
@@ -651,7 +653,11 @@ export class UI {
         g.quickStart()
         break
       }
-      case 'build': g.enterBuild(); break
+      case 'build':
+        if (s.tutorial === 2) this.setTutorial(3)
+        g.enterBuild()
+        break
+      case 'locked': this.shopTab = 'parts'; this.openModal('shop'); break
       case 'shop':
         this.openModal('shop')
         break
@@ -682,7 +688,7 @@ export class UI {
         if (this.modal === 'settings' && this.screen === 'ride') this.openModal('pause')
         else this.closeModal()
         if (this.screen === 'dock') this.show('dock')
-        if (this.screen === 'build') this.updateBuild()
+        if (this.screen === 'build') this.show('build')
         break
       case 'tab': this.shopTab = v as typeof this.shopTab; this.openModal('shop'); break
       case 'buy':
@@ -690,7 +696,6 @@ export class UI {
         const id = v as BlockId
         if (buyBlock(s, id, a === 'buy5' ? 5 : 1)) {
           persist(s)
-          if (s.tutorial === 2 && id === 'wood') this.setTutorial(3)
         } else this.toast(t('not_enough'))
         this.openModal('shop')
         this.refreshGold()
@@ -915,10 +920,7 @@ export class UI {
     const tut = this.s.tutorial
     if (tut === 0 && this.screen === 'dock' && !this.modal) target = document.getElementById('btn-go')
     else if (tut === 0 && this.screen === 'board') target = document.getElementById('btn-start')
-    else if (tut === 2 && this.screen === 'dock' && !this.modal) target = document.getElementById('btn-shop')
-    else if (tut === 2 && this.modal === 'shop') target = document.getElementById('buy5-wood')
-    else if (tut === 3 && this.screen === 'dock' && !this.modal) target = document.getElementById('btn-build')
-    else if (tut === 3 && this.modal === 'shop') target = document.getElementById('btn-close')
+    else if ((tut === 2 || tut === 3) && this.screen === 'dock' && !this.modal) target = document.getElementById('btn-build')
     if (!target) { this.hand.style.display = 'none'; return }
     const r = target.getBoundingClientRect()
     if (!r.width) { this.hand.style.display = 'none'; return }

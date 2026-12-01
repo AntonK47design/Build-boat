@@ -290,3 +290,7 @@ h4 { margin: 8px 0; }
 button.pulse { animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { transform: scale(1.07); } }
 .badge.num { width: auto; height: auto; min-width: 18px; padding: 0 5px; top: -4px; right: -4px; color: #fff; font-style: normal; font-size: 11px; line-height: 18px; text-align: center; }
+
+.topbar button.chip.upg { min-height: 36px; box-shadow: 0 3px 0 #0002; background: var(--yellow); }
+.blockbar button.locked { opacity: .8; background: #f0ebe0; }
+.blockbar button.locked .bic { filter: grayscale(.7); }

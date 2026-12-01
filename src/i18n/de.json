@@ -251,5 +251,6 @@
   "distance": "{m} m",
   "best_m": "Rekord {m} m",
   "more": "Weitere Werkzeuge",
-  "task_done": "Aufgabe erledigt"
+  "task_done": "Aufgabe erledigt",
+  "upgrades": "Upgrades"
 }
