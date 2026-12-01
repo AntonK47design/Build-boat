@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { RAPIER, type Physics } from '../sim/physics'
 import type { River } from './river'
+import { WORLDS, type WorldSpec } from './level'
 import { rng } from '../render/textures'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { CROC_DAMAGE, ICICLE_DAMAGE } from '../config/data'
@@ -93,7 +94,12 @@ export class Obstacles {
   constructor(private river: River, phys: Physics, scene: THREE.Scene) {
     const spec = river.spec
     const r = rng(5)
-    const rockMat = new THREE.MeshLambertMaterial({ color: spec.rocks?.color ?? 0x8f8a84, flatShading: true, emissive: spec.rocks ? 0x1a0a20 : 0x000000 })
+    const rockMats = new Map<number, THREE.MeshLambertMaterial>()
+    const rockMatFor = (w: WorldSpec) => {
+      let m = rockMats.get(w.id)
+      if (!m) { m = new THREE.MeshLambertMaterial({ color: w.rocks?.color ?? 0x8f8a84, flatShading: true, emissive: w.rocks ? 0x1a0a20 : 0x000000 }); rockMats.set(w.id, m) }
+      return m
+    }
     const logMat = new THREE.MeshLambertMaterial({ color: 0x7a4b25, flatShading: true })
     const fixed = phys.world.createRigidBody(RAPIER.RigidBodyDesc.fixed())
     const crocMat = new THREE.MeshLambertMaterial({ color: 0x4d7a2a, flatShading: true })
@@ -123,6 +129,7 @@ export class Obstacles {
     })
     const rockGeo = new THREE.DodecahedronGeometry(1, 0)
     spec.sections.forEach((sec, k) => {
+      const theme = WORLDS[(sec.theme ?? spec.id) - 1] ?? spec
       const s0 = river.sectionStarts[k]
       for (const o of sec.obstacles) {
         const s = s0 + o.at
@@ -130,7 +137,7 @@ export class Obstacles {
         if (o.type === 'rock') {
           const lat = o.lat * (sm.w / 2 - 1)
           const p = river.point(s, lat, 0)
-          const mesh = new THREE.Mesh(rockGeo, rockMat)
+          const mesh = new THREE.Mesh(rockGeo, rockMatFor(theme))
           mesh.scale.set(o.r * 1.1, o.r * 1.6, o.r)
           mesh.position.set(p.x, p.y + o.r * 0.35, p.z)
           mesh.rotation.set(r() * 3, r() * 3, r() * 3)
@@ -140,7 +147,7 @@ export class Obstacles {
             RAPIER.ColliderDesc.capsule(2.5, o.r).setTranslation(p.x, p.y - 1.5, p.z).setFriction(0.2).setRestitution(0.2),
             fixed,
           )
-          phys.tag(c, { kind: 'obstacle', mult: spec.rocks?.damage })
+          phys.tag(c, { kind: 'obstacle', mult: theme.rocks?.damage })
         } else if (o.type === 'log') {
           const p = river.point(s, o.lat * (sm.w / 2), 0)
           const body = phys.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(p.x, p.y, p.z))

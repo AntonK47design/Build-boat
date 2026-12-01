@@ -61,8 +61,9 @@ export class Environment {
     const capG = new THREE.ConeGeometry(1, 1, 6)
     capG.translate(0, 0.5, 0)
     const count = Math.floor((river.sMax - river.sMin + 200) / 22) * 2
-    const mtn = new THREE.InstancedMesh(mg, new THREE.MeshLambertMaterial({ color: new THREE.Color(pal.grass).lerp(new THREE.Color(pal.fog), 0.35), flatShading: true }), count)
-    const caps = new THREE.InstancedMesh(capG, new THREE.MeshLambertMaterial({ color: river.spec.heat ? 0xff7a1a : 0xffffff, flatShading: true }), count)
+    const mtn = new THREE.InstancedMesh(mg, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), count)
+    const caps = new THREE.InstancedMesh(capG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), count)
+    const tc = new THREE.Color()
     const q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3()
     let i = 0
     for (let s = river.sMin - 100; s < river.sMax + 100 && i < count - 1; s += 22) {
@@ -74,10 +75,13 @@ export class Environment {
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6)
         sc.set(w, h, w)
         mtn.setMatrixAt(i, this.m.compose(p, q, sc))
+        const th = river.themeAt(s)
+        mtn.setColorAt(i, tc.set(th.palette.grass).lerp(new THREE.Color(th.palette.fog), 0.35))
         // snow / glowing tip on the upper third
         const capH = h * 0.32
         sc.set(w * 0.33, capH, w * 0.33)
         caps.setMatrixAt(i, this.m.compose(p.clone().add(new THREE.Vector3(0, h - capH, 0)), q, sc))
+        caps.setColorAt(i, tc.set(th.heat ? 0xff7a1a : 0xffffff))
         i++
       }
     }
@@ -86,6 +90,13 @@ export class Environment {
     this.group.add(this.dome, this.clouds, mtn, caps)
     scene.add(this.group)
     this.update(0, new THREE.Vector3())
+  }
+
+  /** Fade the sky to the theme at the camera (mixed endless rivers). */
+  setColors(sky: THREE.Color, fog: THREE.Color) {
+    const u = (this.dome.material as THREE.ShaderMaterial).uniforms
+    ;(u.uTop.value as THREE.Color).copy(sky).offsetHSL(0.02, 0.15, -0.18)
+    ;(u.uHorizon.value as THREE.Color).copy(fog)
   }
 
   update(t: number, cam: THREE.Vector3) {

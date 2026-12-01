@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RAPIER, type Physics } from '../sim/physics'
 import type { River } from './river'
+import { WORLDS } from './level'
 import { rng } from '../render/textures'
 
 export interface BoostPad { s: number; lat: number; used: boolean }
@@ -70,11 +71,12 @@ export class Features {
     const spec = river.spec
     const r = rng(31 + spec.id)
     const vc = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
-    const pal = spec.palette
     const fixed = phys.world.createRigidBody(RAPIER.RigidBodyDesc.fixed())
     const up = new THREE.Vector3(0, 1, 0)
     let gateGroup = 0
     spec.sections.forEach((sec, k) => {
+      const theme = WORLDS[(sec.theme ?? spec.id) - 1] ?? spec
+      const tp = theme.palette
       const s0 = river.sectionStarts[k]
       for (const f of sec.features ?? []) {
         if (f.type === 'island') {
@@ -89,13 +91,13 @@ export class Features {
           )
           phys.tag(c, { kind: 'bank' })
           const parts = [
-            col(new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(f.width / 2 + 0.6, 0.9, f.len / 2 + 0.6), pal.sand),
-            col(at(new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(f.width / 2 - 0.4, 1.4, f.len / 2 - 1.5), 0, 0.2, 0), pal.grass),
+            col(new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(f.width / 2 + 0.6, 0.9, f.len / 2 + 0.6), tp.sand),
+            col(at(new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(f.width / 2 - 0.4, 1.4, f.len / 2 - 1.5), 0, 0.2, 0), tp.grass),
           ]
           for (let i = 0; i < 3; i++) {
             const z = (i - 1) * f.len * 0.28, h = 1.6 + r()
             parts.push(col(at(new THREE.CylinderGeometry(0.15, 0.22, h, 5), 0, 1.2 + h / 2, z), 0x8a5a33))
-            parts.push(col(at(spec.trees === 'pine' ? new THREE.ConeGeometry(0.9, 2.4, 6) : new THREE.IcosahedronGeometry(1, 0), 0, 1.4 + h + 0.6, z), pal.tree))
+            parts.push(col(at(theme.trees === 'pine' ? new THREE.ConeGeometry(0.9, 2.4, 6) : new THREE.IcosahedronGeometry(1, 0), 0, 1.4 + h + 0.6, z), tp.tree))
           }
           const m = new THREE.Mesh(mergeGeometries(parts), vc)
           m.position.copy(p).add(new THREE.Vector3(0, -0.2, 0))
@@ -132,7 +134,7 @@ export class Features {
           this.pads.push({ s, lat: f.lat * (sm.w / 2 - 1.5), used: false })
         } else if (f.type === 'canyon') {
           const parts: THREE.BufferGeometry[] = []
-          const rockCol = spec.rocks?.color ?? (spec.id === 3 ? 0xd7e6ef : 0x8f8378)
+          const rockCol = theme.rocks?.color ?? (theme.id === 3 ? 0xd7e6ef : 0x8f8378)
           for (let d = 0; d < f.len; d += 3) {
             const s = s0 + f.at + d
             const sm = river.sample(s)
@@ -155,7 +157,7 @@ export class Features {
       const s = s0 + 4
       const sm = river.sample(s)
       const side = k % 2 ? 1 : -1
-      const m = new THREE.Mesh(landmark(spec.id, r), vc)
+      const m = new THREE.Mesh(landmark(theme.id, r), vc)
       m.position.copy(river.point(s, side * (sm.w / 2 + 6.5), 1.5))
       m.rotation.y = -sm.th + (side > 0 ? -Math.PI / 2 : Math.PI / 2)
       m.castShadow = true

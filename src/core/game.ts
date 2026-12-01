@@ -175,14 +175,19 @@ export class Game {
 
   startEndless() {
     const base = WORLDS[this.world - 1]
-    densify(base)
+    // all unlocked worlds, starting with the current one, 4 sections each
+    const open = WORLDS.map((w) => w.id).filter((id) => this.isWorldOpen(id))
+    const order = [...open.slice(open.indexOf(this.world)), ...open.slice(0, open.indexOf(this.world))]
+    for (const id of order) densify(WORLDS[id - 1])
     let seed = (Date.now() & 0xffffff) >>> 0
     const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 }
     const sections = []
     for (let i = 0; i < 30; i++) {
-      const src = base.sections[i < 2 ? i : Math.floor(rnd() * base.sections.length)]
+      const w = WORLDS[order[Math.floor(i / 4) % order.length] - 1]
+      const src = w.sections[i < 2 ? i : Math.floor(rnd() * w.sections.length)]
       const c = structuredClone(src)
       c.current *= 1 + 0.035 * i
+      c.theme = w.id
       sections.push(c)
     }
     const spec = { ...base, sections, _dense: true } as typeof base
@@ -506,6 +511,7 @@ export class Game {
     this.obstacles.update(this.time)
     this.features.update(this.time)
     this.env.update(this.time, this.stage.camera.position)
+    if (this.river.mixed) this.updateThemeColors()
     this.riverGroup.traverse((o) => {
       if (o.userData.pulse) (o as THREE.Mesh).scale.setScalar(1 + Math.sin(this.time * 5) * 0.04)
     })
@@ -750,7 +756,8 @@ export class Game {
     while (ride.section < starts.length && boat.s >= starts[ride.section]) {
       ride.section++
       const wf = this.wf
-      ride.goldSections += sectionGold(this.endless ? Math.min(ride.section, 10) : ride.section) * wf * (this.endless ? 0.6 : 1)
+      const gwf = this.endless ? WORLD_FACTOR[this.river.themeAt(boat.s).id - 1] ?? wf : wf
+      ride.goldSections += sectionGold(this.endless ? Math.min(ride.section, 10) : ride.section) * gwf * (this.endless ? 0.6 : 1)
       const aboard = boat.riders.filter((r) => r.aboard)
       for (const r of aboard) ride.goldAnimals += GOLD_PER_ANIMAL_CHECKPOINT * wf * (r.seated ? 1 : DECK_BONUS)
       ride.checkpointS = starts[ride.section - 1] + 2
@@ -808,6 +815,24 @@ export class Game {
 
   private shots: Shot[] = []
 
+  private themeSky = new THREE.Color()
+  private themeFog = new THREE.Color()
+  private musicTheme = 0
+
+  /** Mixed rivers: sky, fog and music follow the section the camera is in. */
+  private updateThemeColors() {
+    const s = this.ride ? this.ride.boat.s : this.river.dockS
+    this.river.palColor(s, 'sky', this.themeSky)
+    this.river.palColor(s, 'fog', this.themeFog)
+    ;(this.stage.scene.background as THREE.Color).copy(this.themeSky)
+    ;(this.stage.scene.fog as THREE.Fog).color.copy(this.themeFog)
+    this.env.setColors(this.themeSky, this.themeFog)
+    if (this.ride && this.mode === 'ride') {
+      const id = Math.min(4, this.river.themeAt(s + 5).id)
+      if (id !== this.musicTheme) { this.musicTheme = id; audio.music(`ride_${id}` as 'ride_1') }
+    }
+  }
+
   private dot = new Map<number, number>()
 
   /** Damage over time, applied in chunks so effects don't fire every frame. */
@@ -856,7 +881,7 @@ export class Game {
         this.addDot(i, BURN_DPS * dt)
         if (Math.random() < dt * 14) this.particles.emit(wp.clone().add(new THREE.Vector3(0, 0.5, 0)), 1, [0xff8a1a, 0xffc02e, 0xff4a1a], { speed: 0.6, up: 1.5, size: 0.25, life: 0.5, gravity: -2 })
       }
-      if (this.river.spec.heat && b.def.id === 'ice') this.addDot(i, ICE_MELT_DPS * dt)
+      if (this.river.themeAt(boat.s).heat && b.def.id === 'ice') this.addDot(i, ICE_MELT_DPS * dt)
     })
   }
 

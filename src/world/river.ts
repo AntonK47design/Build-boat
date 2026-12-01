@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { densify, type WorldSpec } from './level'
+import { densify, WORLDS, type WorldSpec } from './level'
 import { RAPIER, type Physics } from '../sim/physics'
 import { numberPlate, rng } from '../render/textures'
 
@@ -189,6 +189,33 @@ export class River {
     }
   }
 
+  // ------------------------------------------------------------ themes
+  /** World whose look the river has at s (sections can carry their own theme). */
+  themeAt(s: number): WorldSpec {
+    const n = this.spec.sections.length
+    const k = s < 0 ? 0 : Math.min(n - 1, Math.max(0, this.sectionAt(s)))
+    const id = this.spec.sections[k]?.theme ?? this.spec.id
+    return WORLDS[id - 1] ?? this.spec
+  }
+
+  get mixed() {
+    return this.spec.sections.some((sec) => sec.theme !== undefined && sec.theme !== this.spec.id)
+  }
+
+  /** Two themes and a 0..1 blend, so colours fade over 24 m at a change. */
+  themeBlend(s: number): { a: WorldSpec; b: WorldSpec; t: number } {
+    const a = this.themeAt(s - 12), b = this.themeAt(s + 12)
+    if (a === b) return { a, b, t: 0 }
+    let edge = s
+    for (const st of this.sectionStarts) if (st > s - 12 && st <= s + 12) { edge = st; break }
+    return { a, b, t: Math.min(1, Math.max(0, (s - (edge - 12)) / 24)) }
+  }
+
+  palColor(s: number, key: keyof WorldSpec['palette'], out = new THREE.Color()) {
+    const { a, b, t } = this.themeBlend(s)
+    return out.set(a.palette[key]).lerp(new THREE.Color(b.palette[key]), t)
+  }
+
   // ------------------------------------------------------------ visuals
   buildMeshes(scene: THREE.Scene): { water: THREE.ShaderMaterial; falls: THREE.ShaderMaterial; group: THREE.Group } {
     const group = new THREE.Group()
@@ -224,7 +251,7 @@ export class River {
       group.add(foam)
     }
     group.add(this.terrain(-1), this.terrain(1))
-    if (this.spec.heat) group.add(this.lavaPools())
+    if (this.spec.heat || this.spec.sections.some((sec) => sec.theme && WORLDS[sec.theme - 1]?.heat)) group.add(this.lavaPools())
     group.add(this.trees(), this.vegetation())
     group.add(this.gates())
     group.add(this.dockProps())
@@ -234,17 +261,22 @@ export class River {
 
   private waterStrip(s0: number, s1: number) {
     const cols = 8
-    const pos: number[] = [], uv: number[] = [], spd: number[] = [], idx: number[] = []
+    const pos: number[] = [], uv: number[] = [], spd: number[] = [], idx: number[] = [], sh: number[] = [], dp: number[] = []
     let rows = 0
+    const cs = new THREE.Color(), cd = new THREE.Color()
     for (let s = s0; s <= s1 + 0.001; s += 1) {
       const sm = this.sample(s)
       const lvl = this.levelAt(Math.min(s, s1 - 0.01))
+      this.palColor(s, 'water', cs)
+      this.palColor(s, 'deep', cd)
       for (let c = 0; c <= cols; c++) {
         const u = c / cols
         const lat = (u - 0.5) * (sm.w + 3)
         pos.push(sm.x + Math.cos(sm.th) * lat, lvl, sm.z + Math.sin(sm.th) * lat)
         uv.push(u, s)
         spd.push(sm.cur)
+        sh.push(cs.r, cs.g, cs.b)
+        dp.push(cd.r, cd.g, cd.b)
       }
       rows++
     }
@@ -256,6 +288,8 @@ export class River {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
     g.setAttribute('aSpeed', new THREE.Float32BufferAttribute(spd, 1))
+    g.setAttribute('aShallow', new THREE.Float32BufferAttribute(sh, 3))
+    g.setAttribute('aDeep', new THREE.Float32BufferAttribute(dp, 3))
     g.setIndex(idx)
     return g
   }
@@ -266,8 +300,8 @@ export class River {
     const offs = (w: number) => [0, w / 2 - 2, w / 2 + 0.4, w / 2 + 2, w / 2 + 5, w / 2 + 12, w / 2 + 24, w / 2 + 45]
     const hts = [-4, -3.4, -0.15, 0.9, 1.8, 3.6, 7, 12]
     const pos: number[] = [], col: number[] = [], idx: number[] = []
-    const cSand = new THREE.Color(pal.sand), cGrass = new THREE.Color(pal.grass), cDeep = new THREE.Color(pal.sand).multiplyScalar(0.7)
-    const cHigh = new THREE.Color(pal.grass).multiplyScalar(0.78)
+    void pal
+    const cSand = new THREE.Color(), cGrass = new THREE.Color(), cDeep = new THREE.Color(), cHigh = new THREE.Color()
     const step = 2
     let rows = 0
     const K = 8
@@ -276,6 +310,10 @@ export class River {
       const sm = this.sample(s)
       const o = offs(sm.w)
       const nrow: number[] = []
+      this.palColor(s, 'sand', cSand)
+      this.palColor(s, 'grass', cGrass)
+      cDeep.copy(cSand).multiplyScalar(0.7)
+      cHigh.copy(cGrass).multiplyScalar(0.78)
       for (let c = 0; c < K; c++) {
         const lat = side * o[c]
         const n = c >= 4 ? (r() - 0.5) * (c - 3) * 1.4 : 0
@@ -314,7 +352,8 @@ export class River {
     const m = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: 0xff6a1a }), n)
     const mat = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3()
     for (let i = 0; i < n; i++) {
-      const s = this.sMin + r() * (this.sMax - this.sMin)
+      let s = this.sMin + r() * (this.sMax - this.sMin)
+      for (let k = 0; k < 20 && !this.themeAt(s).heat; k++) s = this.sMin + r() * (this.sMax - this.sMin)
       const sm = this.sample(s)
       const side = r() < 0.5 ? -1 : 1
       const d = sm.w / 2 + 6 + r() * 6
@@ -338,7 +377,6 @@ export class River {
 
   /** Bushes and flowers / crystals along the banks. */
   private vegetation() {
-    const pal = this.spec.palette
     const r = rng(1234 + this.spec.id)
     const g = new THREE.Group()
     const bushG = new THREE.IcosahedronGeometry(0.8, 0)
@@ -348,10 +386,12 @@ export class River {
     const flowerG = this.spec.id === 3 || this.spec.id === 4 ? new THREE.OctahedronGeometry(0.35, 0) : new THREE.SphereGeometry(0.16, 6, 4)
     const nF = nB * 2
     const flowers = new THREE.InstancedMesh(flowerG, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: this.spec.id === 4 ? 0x552200 : 0x000000 }), nF)
-    const flowerCols = { 1: [0xff6fa8, 0xffd34d, 0xffffff, 0x8b5cd6], 2: [0xe5533d, 0xff9a3c, 0xffd34d], 3: [0xbfe9ff, 0xffffff, 0x9fd8ff], 4: [0xff7a1a, 0xffb02e, 0xff4a1a] }[this.spec.id] ?? [0xffffff]
+    const FLOWERS: Record<number, number[]> = { 1: [0xff6fa8, 0xffd34d, 0xffffff, 0x8b5cd6], 2: [0xe5533d, 0xff9a3c, 0xffd34d], 3: [0xbfe9ff, 0xffffff, 0x9fd8ff], 4: [0xff7a1a, 0xffb02e, 0xff4a1a] }
+    let lastS = 0
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color()
     const place = (dMin: number, dMax: number) => {
       const s = this.sMin + r() * (this.sMax - this.sMin)
+      lastS = s
       const sm = this.sample(s)
       const side = r() < 0.5 ? -1 : 1
       const d = dMin + r() * (dMax - dMin)
@@ -364,7 +404,7 @@ export class River {
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6)
       sc.set(k, k * (0.7 + r() * 0.5), k)
       bushes.setMatrixAt(i, m.compose(p, q, sc))
-      bushes.setColorAt(i, c.set(pal.tree).offsetHSL((r() - 0.5) * 0.05, 0.05, 0.05 + r() * 0.12))
+      bushes.setColorAt(i, this.palColor(lastS, 'tree', c).offsetHSL((r() - 0.5) * 0.05, 0.05, 0.05 + r() * 0.12))
     }
     for (let i = 0; i < nF; i++) {
       place(1.2, 9)
@@ -372,7 +412,8 @@ export class River {
       sc.setScalar(0.7 + r() * 0.8)
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6)
       flowers.setMatrixAt(i, m.compose(p, q, sc))
-      flowers.setColorAt(i, c.set(flowerCols[Math.floor(r() * flowerCols.length)]))
+      const fc = FLOWERS[this.themeAt(lastS).id] ?? [0xffffff]
+      flowers.setColorAt(i, c.set(fc[Math.floor(r() * fc.length)]))
     }
     bushes.frustumCulled = flowers.frustumCulled = false
     g.add(bushes, flowers)
@@ -380,13 +421,21 @@ export class River {
   }
 
   private trees() {
-    const pal = this.spec.palette
-    const r = rng(99)
-    const jungle = this.spec.trees === 'jungle'
+    const styles = new Map<string, WorldSpec>()
+    for (const sec of this.spec.sections) { const w = WORLDS[(sec.theme ?? this.spec.id) - 1] ?? this.spec; styles.set(w.trees ?? 'round', w) }
+    if (!styles.size) styles.set(this.spec.trees ?? 'round', this.spec)
+    const g = new THREE.Group()
+    for (const [style] of styles) g.add(this.treesOfStyle(style, styles.size > 1))
+    return g
+  }
+
+  private treesOfStyle(style: string, filter: boolean) {
+    const r = rng(99 + style.length)
+    const jungle = style === 'jungle'
     const trunkG = new THREE.CylinderGeometry(0.25, 0.35, jungle ? 4 : 1.6, 6)
     trunkG.translate(0, jungle ? 2 : 0.8, 0)
-    const pine = this.spec.trees === 'pine'
-    const dead = this.spec.trees === 'dead'
+    const pine = style === 'pine'
+    const dead = style === 'dead'
     const crownG = pine ? new THREE.ConeGeometry(1.3, 3.8, 6) : dead ? new THREE.ConeGeometry(0.35, 2.2, 4) : new THREE.IcosahedronGeometry(1.5, 0)
     if (jungle) crownG.scale(1.7, 0.75, 1.7)
     crownG.translate(0, jungle ? 4.6 : pine ? 3.1 : 2.6, 0)
@@ -396,10 +445,14 @@ export class River {
     const crowns = new THREE.InstancedMesh(crownG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), count)
     const rocks = new THREE.InstancedMesh(rockG, new THREE.MeshLambertMaterial({ color: 0xb8b0a4, flatShading: true }), count)
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3()
-    const base = new THREE.Color(pal.tree)
     const tmp = new THREE.Color()
     for (let i = 0; i < count; i++) {
-      const s = this.sMin + r() * (this.sMax - this.sMin)
+      let s = this.sMin + r() * (this.sMax - this.sMin)
+      if (filter) {
+        let tries = 0
+        while ((this.themeAt(s).trees ?? 'round') !== style && tries++ < 30) s = this.sMin + r() * (this.sMax - this.sMin)
+        if (tries >= 30) { trunks.setMatrixAt(i, m.makeScale(0, 0, 0)); crowns.setMatrixAt(i, m); rocks.setMatrixAt(i, m); continue }
+      }
       const sm = this.sample(s)
       const side = r() < 0.5 ? -1 : 1
       const d = sm.w / 2 + 5 + r() * 26
@@ -412,7 +465,7 @@ export class River {
       m.compose(p, q, sc)
       trunks.setMatrixAt(i, m)
       crowns.setMatrixAt(i, m)
-      crowns.setColorAt(i, tmp.copy(base).offsetHSL((r() - 0.5) * 0.06, 0, (r() - 0.5) * 0.12))
+      crowns.setColorAt(i, this.palColor(s, 'tree', tmp).offsetHSL((r() - 0.5) * 0.06, 0, (r() - 0.5) * 0.12))
       // decorative rocks closer to the water
       const s2 = this.sMin + r() * (this.sMax - this.sMin)
       const sm2 = this.sample(s2)
@@ -528,6 +581,10 @@ function makeWaterMaterial(shallow: number, deep: number) {
     ]),
     vertexShader: /* glsl */ `
       attribute float aSpeed;
+      attribute vec3 aShallow;
+      attribute vec3 aDeep;
+      varying vec3 vShallow;
+      varying vec3 vDeep;
       varying vec2 vUv;
       varying float vSpeed;
       #include <fog_pars_vertex>
@@ -535,6 +592,8 @@ function makeWaterMaterial(shallow: number, deep: number) {
       void main() {
         vUv = uv;
         vSpeed = aSpeed;
+        vShallow = aShallow;
+        vDeep = aDeep;
         vec3 p = position;
         p.y += sin(uv.y * 0.9 + uTime * 2.0 + uv.x * 6.0) * 0.06 * (0.5 + aSpeed * 0.15);
         vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
@@ -543,8 +602,8 @@ function makeWaterMaterial(shallow: number, deep: number) {
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime;
-      uniform vec3 uShallow;
-      uniform vec3 uDeep;
+      varying vec3 vShallow;
+      varying vec3 vDeep;
       uniform vec3 uFoam;
       uniform float uDetail;
       varying vec2 vUv;
@@ -552,7 +611,7 @@ function makeWaterMaterial(shallow: number, deep: number) {
       #include <fog_pars_fragment>
       void main() {
         float edge = abs(vUv.x - 0.5) * 2.0;
-        vec3 col = mix(uDeep, uShallow, smoothstep(0.15, 0.95, edge));
+        vec3 col = mix(vDeep, vShallow, smoothstep(0.15, 0.95, edge));
         float y = vUv.y - uTime * vSpeed;
         float lanes = vUv.x * 9.0 + sin(vUv.y * 0.11) * 0.6;
         float lane = fract(lanes);

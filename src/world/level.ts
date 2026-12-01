@@ -29,6 +29,8 @@ export interface SectionSpec {
   obstacles: ObstacleSpec[]
   coins: CoinTrail[]
   features?: FeatureSpec[]
+  /** World whose look this section uses (mixed endless rivers). */
+  theme?: number
 }
 
 /** Set pieces that give each section its own character. */
