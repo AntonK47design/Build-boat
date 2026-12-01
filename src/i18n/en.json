@@ -249,5 +249,6 @@
   "stat_power": "Motors + rockets",
   "endless": "Endless",
   "distance": "{m} m",
-  "best_m": "Best {m} m"
+  "best_m": "Best {m} m",
+  "more": "More tools"
 }

@@ -279,3 +279,6 @@ h4 { margin: 8px 0; }
 .slotrow .nm .sub { display: block; font-size: 11px; color: var(--muted); font-weight: 700; }
 
 .progress .segs:empty { display: none; }
+
+.more-wrap { position: relative; }
+.more { position: absolute; display: flex; gap: 8px; left: calc(100% + 8px); top: 0; background: #fffaf0ee; border-radius: 999px; padding: 4px; box-shadow: 0 4px 14px #0003; }

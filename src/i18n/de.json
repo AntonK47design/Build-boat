@@ -249,5 +249,6 @@
   "stat_power": "Motoren + Raketen",
   "endless": "Endlos",
   "distance": "{m} m",
-  "best_m": "Rekord {m} m"
+  "best_m": "Rekord {m} m",
+  "more": "Weitere Werkzeuge"
 }

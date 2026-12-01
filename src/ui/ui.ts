@@ -140,14 +140,19 @@ export class UI {
       ${this.topbar(`<div class="chip small" id="budget"></div>`)}
       <div class="buildinfo"><div class="float" id="float"></div><div class="bstats" id="bstats"></div></div>
       <div class="tools">
-        <button class="round ${ed.tool === 'erase' ? 'on' : ''}" data-a="tool" data-v="erase" id="t-erase" aria-label="${t('erase')}">${icon('eraser')}</button>
-        <button class="round" data-a="rotate" aria-label="${t('rotate')}">${icon('rotate')}</button>
-        <button class="round ${ed.mirror ? 'on' : ''}" data-a="mirror" id="t-mirror" aria-label="${t('mirror')}">${icon('mirror')}</button>
         <button class="round" data-a="undo" aria-label="${t('undo')}">${icon('undo')}</button>
-        <button class="round ${ed.tool === 'paint' ? 'on' : ''}" data-a="colors" id="t-paint" aria-label="${t('paint')}">${icon('palette')}</button>
-        <button class="round" data-a="templates" aria-label="${t('templates')}">${icon('folder')}</button>
+        <button class="round ${ed.tool === 'erase' ? 'on' : ''}" data-a="tool" data-v="erase" id="t-erase" aria-label="${t('erase')}">${icon('eraser')}</button>
+        ${BLOCKS[ed.selected].rotatable && ed.tool === 'place' ? `<button class="round" data-a="rotate" aria-label="${t('rotate')}">${icon('rotate')}</button>` : ''}
+        <div class="more-wrap">
+          <button class="round ${this.toolsOpen || ed.mirror || ed.tool === 'paint' ? 'on' : ''}" data-a="more" aria-label="${t('more')}">${icon('dots')}</button>
+          ${this.toolsOpen ? `<div class="more">
+            <button class="round ${ed.mirror ? 'on' : ''}" data-a="mirror" id="t-mirror" aria-label="${t('mirror')}">${icon('mirror')}</button>
+            <button class="round ${ed.tool === 'paint' ? 'on' : ''}" data-a="colors" id="t-paint" aria-label="${t('paint')}">${icon('palette')}</button>
+          </div>` : ''}
+        </div>
       </div>
       <div class="buildgo">
+        <button data-a="templates">${icon('folder')} ${t('templates')}</button>
         <button class="blue" data-a="test">${icon('wave')} ${t('test')}</button>
         <button data-a="build-done" id="btn-build-done">${icon('check')} ${t('back')}</button>
         <button class="primary" data-a="build-go">${icon('play')} ${t('go')}</button>
@@ -396,6 +401,8 @@ export class UI {
       return `<${open ? 'button' : 'div'} class="${cls}" ${open ? `data-a="pick-world" data-v="${w}"` : ''}><div class="num">${w}</div>${t('world_' + w)}<div>${status}</div></${open ? 'button' : 'div'}>`
     }).join('')
   }
+
+  private toolsOpen = false
 
   private metaTab: 'daily' | 'tasks' | 'ach' = 'daily'
 
@@ -697,7 +704,7 @@ export class UI {
           g.editor.selected = v as BlockId
           g.editor.tool = 'place'
           this.show('build')
-          if (owned(s, v as BlockId) - (countByType(g.editor.bp)[v as BlockId] ?? 0) <= 0) this.toast(t('none_left'))
+          if (owned(s, v as BlockId) - (countByType(g.editor.bp)[v as BlockId] ?? 0) <= 0 && s.gold < BLOCKS[v as BlockId].price) this.toast(t('none_left'))
         }
         break
       case 'tool':
@@ -707,6 +714,7 @@ export class UI {
       case 'mirror': if (g.editor) { g.editor.mirror = !g.editor.mirror; this.show('build') } break
       case 'undo': g.editor?.undo(); break
       case 'colors': this.openModal('colors'); break
+      case 'more': this.toolsOpen = !this.toolsOpen; this.show('build'); break
       case 'color': if (g.editor) { g.editor.color = Number(v); this.openModal('colors') } break
       case 'paintmode': if (g.editor) { g.editor.tool = g.editor.tool === 'paint' ? 'place' : 'paint'; this.closeModal(); this.show('build') } break
       case 'templates': this.openModal('templates'); break

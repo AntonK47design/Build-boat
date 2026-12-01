@@ -26,6 +26,7 @@ const P: Record<string, string> = {
   plus: '<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>',
   minus: '<path d="M5 12h14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>',
   ad: '<rect x="2.5" y="5" width="19" height="13" rx="2.5" fill="currentColor"/><path d="M10 8.5v6l5-3z" fill="#fff"/><path d="M8 21h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  dots: '<circle cx="5" cy="12" r="2.4" fill="currentColor"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><circle cx="19" cy="12" r="2.4" fill="currentColor"/>',
   hand: '<path d="M9 11V4.5a1.6 1.6 0 013.2 0V10l.1-1.6a1.6 1.6 0 013.1.1l.1 1.7.2-1a1.5 1.5 0 013 .3V15c0 3.5-2.5 6-6 6h-1.5c-2.2 0-3.6-1-4.8-2.8L3.8 14a1.7 1.7 0 012.7-2z" fill="#fff" stroke="#1d3557" stroke-width="1.6" stroke-linejoin="round"/>',
   star: '<path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3L2.9 9.5l6.3-.9z" fill="currentColor"/>',
   save: '<path d="M4 4h12.5L20 7.5V20H4z" fill="currentColor"/><rect x="7" y="4" width="8" height="5" fill="#fff"/><rect x="7" y="13" width="10" height="5" rx="1" fill="#fff"/>',
