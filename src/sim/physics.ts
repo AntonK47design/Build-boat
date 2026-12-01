@@ -14,7 +14,7 @@ export type ColliderTag =
   | { kind: 'block'; index: number }
   | { kind: 'bank' }
   | { kind: 'bed' }
-  | { kind: 'obstacle'; damage?: number; mult?: number }
+  | { kind: 'obstacle'; damage?: number; mult?: number; swing?: boolean }
   | { kind: 'debris' }
   | { kind: 'ramp' }
 

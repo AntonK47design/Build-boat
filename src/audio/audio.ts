@@ -20,7 +20,8 @@ class GameAudio {
   musicOn = true
   sfxOn = true
   private platformAllowed = true
-  private paused = false
+  /** Reasons the sound is off right now (platform pause, in-game pause, hidden tab). */
+  private pauses = new Set<string>()
   private lastPlay = new Map<string, number>()
 
   async init() {
@@ -35,6 +36,11 @@ class GameAudio {
     }
     window.addEventListener('pointerdown', unlock)
     window.addEventListener('keydown', unlock)
+    // never play in the background, even if the platform sends no pause event
+    const vis = () => this.setPaused(document.hidden, 'hidden')
+    document.addEventListener('visibilitychange', vis)
+    window.addEventListener('pagehide', () => this.setPaused(true, 'hidden'))
+    window.addEventListener('pageshow', vis)
   }
 
   private ensureCtx() {
@@ -63,11 +69,11 @@ class GameAudio {
   get state() { return this.ctx?.state ?? 'none' }
 
   setPlatformAudio(enabled: boolean) { this.platformAllowed = enabled; this.applyMute() }
-  setPaused(p: boolean) { this.paused = p; this.applyMute() }
+  setPaused(p: boolean, reason = 'platform') { if (p) this.pauses.add(reason); else this.pauses.delete(reason); this.applyMute() }
 
   applyMute() {
     if (!this.ctx || !this.master) return
-    const on = this.platformAllowed && !this.paused
+    const on = this.platformAllowed && this.pauses.size === 0
     this.master.gain.value = on ? 1 : 0
     if (this.musicGain) this.musicGain.gain.value = this.musicOn ? 0.35 : 0
     if (on && this.ctx.state === 'suspended') this.ctx.resume()

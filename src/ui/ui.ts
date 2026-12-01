@@ -880,7 +880,7 @@ export class UI {
         const ok = await platform.rewarded('gold_x2')
         platform.track('rewarded', { placement: 'gold_x2', result: ok ? 'granted' : 'failed' })
         this.resultBusy = false
-        if (ok && g.result) { g.result.doubled = true; this.show('result') } else this.toast(t('ad_failed'))
+        if (ok && g.result) { g.doubleResult(); this.show('result') } else this.toast(t('ad_failed'))
         break
       }
       case 'ad-repair': {
@@ -961,7 +961,7 @@ export class UI {
   setPaused(p: boolean) {
     if (p) telemetry.send('pause', { where: this.screen })
     this.game.userPaused = p
-    audio.setPaused(p)
+    audio.setPaused(p, 'menu')
     if (p) { this.openModal('pause'); platform.message('level_paused', 1) }
     else { this.closeModal(); platform.message('level_resumed', 1) }
   }

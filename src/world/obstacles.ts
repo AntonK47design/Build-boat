@@ -178,7 +178,7 @@ export class Obstacles {
           const len = 7.2
           const body = phys.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased())
           const c = phys.world.createCollider(RAPIER.ColliderDesc.capsule(2.2, 0.5).setRotation(quatX90()).setFriction(0.2), body)
-          phys.tag(c, { kind: 'obstacle' })
+          phys.tag(c, { kind: 'obstacle', swing: true })
           const g = new THREE.CylinderGeometry(0.5, 0.5, 5.4, 8)
           g.rotateX(Math.PI / 2)
           const mesh = new THREE.Mesh(g, logMat)

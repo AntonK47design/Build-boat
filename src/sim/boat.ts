@@ -169,7 +169,7 @@ export class Boat {
     return out.set(0, 0, -1).applyQuaternion(this.quaternion())
   }
 
-  private pre = { lin: new THREE.Vector3(), ang: new THREE.Vector3(), com: new THREE.Vector3() }
+  readonly pre = { lin: new THREE.Vector3(), ang: new THREE.Vector3(), com: new THREE.Vector3() }
 
   /** Remember velocities before the physics step (impacts are resolved inside it). */
   snapshot() {

@@ -45,6 +45,9 @@ export interface RideResult {
   coins: number
   noBlockLoss: boolean
   sectionsThisRide: number
+  /** Already banked by the ride before a "repair & continue" (only the rest is paid out). */
+  paid?: { gold: number; coins: number; sections: number }
+  committed?: boolean
 }
 
 interface Debris { body: RAPIER.RigidBody; mesh: THREE.Mesh; life: number; def: (typeof BLOCKS)[BlockId] }
@@ -67,6 +70,7 @@ interface Ride {
   stuckRef: number
   repaired: boolean
   ended: boolean
+  paid?: { gold: number; coins: number; sections: number }
   animals: AnimalId[]
   hits: { block: number; t: number }[]
   shake: number
@@ -576,6 +580,7 @@ export class Game {
     for (const d of this.debris) this.floatDebris(d)
     ride.boat.snapshot()
     this.phys.step()
+    this.tameSwingHit(ride.boat)
     this.phys.events.drainCollisionEvents((h1, h2, started) => {
       if (!started || !this.ride || this.mode !== 'ride') return
       const b = ride.boat
@@ -614,6 +619,21 @@ export class Game {
         vibrate(60, this.save.settings.vibration)
       }
     })
+  }
+
+  /** A swinging log is kinematic and would fling the boat sky-high or onto the bank: cap what one step adds. */
+  private tameSwingHit(boat: Boat) {
+    if (!this.obstacles.swings.some((w) => Math.abs(w.s - boat.s) < 6)) return
+    const v = boat.body.linvel(), pre = boat.pre.lin
+    const tan = this.river.tangent(boat.s)
+    const lateral = (x: number, z: number) => { const a = x * tan.x + z * tan.z; return { a, x: x - tan.x * a, z: z - tan.z * a } }
+    const now = lateral(v.x, v.z), before = lateral(pre.x, pre.z)
+    const side = Math.hypot(now.x, now.z), maxSide = Math.max(Math.hypot(before.x, before.z), 6)
+    const k = side > maxSide ? maxSide / side : 1
+    const vy = Math.min(v.y, Math.max(pre.y, 0) + 0.3, 2)
+    if (k < 1 || vy < v.y) boat.body.setLinvel({ x: tan.x * now.a + now.x * k, y: vy, z: tan.z * now.a + now.z * k }, true)
+    const av = boat.body.angvel(), am = Math.hypot(av.x, av.y, av.z)
+    if (am > 2.5) boat.body.setAngvel({ x: av.x * 2.5 / am, y: av.y * 2.5 / am, z: av.z * 2.5 / am }, true)
   }
 
   private floatDebris(d: Debris) {
@@ -743,16 +763,21 @@ export class Game {
       if (boat.rocketTime > 0) ride.boostFx = Math.max(ride.boostFx, 0.8)
       ride.boostFx = Math.max(0, ride.boostFx - dt * 1.2)
       if (speed > 2 && boat.topAboveWater(this.river) > -0.5 && this.stage.quality !== 'low') {
-        const [w, l] = plateDims(this.save)
+        // the hull's real outline (the plate can be much bigger than the boat)
+        let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9
+        for (const b of boat.blocks) {
+          if (!b.alive) continue
+          x0 = Math.min(x0, b.local.x); x1 = Math.max(x1, b.local.x); z0 = Math.min(z0, b.local.z); z1 = Math.max(z1, b.local.z)
+        }
         const lvl = this.river.levelAt(boat.s)
         for (const side of [-1, 1]) {
           if (Math.random() > Math.min(1, speed / 8)) continue
-          const p = boat.worldOf(new THREE.Vector3(side * (w / 2 - 0.3), 0, (l - 1) / 2 + 0.6))
+          const p = boat.worldOf(new THREE.Vector3(side < 0 ? x0 - 0.2 : x1 + 0.2, 0, z1 + 0.6))
           p.y = lvl + 0.05
           this.particles.emit(p, 1, [0xffffff, 0xe8fbff], { speed: 0.8, up: 0.6, size: 0.28, life: 0.7, gravity: 1.5 })
         }
         if (this.steering !== 0 && Math.random() < 0.6) {
-          const p = boat.worldOf(new THREE.Vector3(this.steering * (w / 2), 0, -(l - 1) / 2))
+          const p = boat.worldOf(new THREE.Vector3(this.steering < 0 ? x0 - 0.5 : x1 + 0.5, 0, z0))
           p.y = lvl + 0.1
           this.particles.emit(p, 1, 0xffffff, { speed: 2.5, up: 2.2, size: 0.18, life: 0.5 })
         }
@@ -1035,6 +1060,7 @@ export class Game {
     const golds = ride.boat.blocks.filter((b) => b.def.id === 'gold').length
     res.goldBonus = Math.min(GOLD_BLOCK_MAX, golds * GOLD_BLOCK_BONUS)
     res.total = Math.round((res.sectionGold + res.animalGold + res.coinGold + res.arrivalGold) * (1 + res.goldBonus))
+    res.paid = ride.paid
     this.result = res
     this.mode = 'result'
     // sent when the ride ends, so it isn't lost if the tab closes on the result screen
@@ -1048,6 +1074,8 @@ export class Game {
       coins: ride.coins, repaired: ride.repaired, ride_no: this.save.rides + 1,
     })
     platform.message(reason === 'finish' ? 'level_completed' : 'level_failed', this.world)
+    // bank everything right away: closing the game on the result screen must not lose the ride
+    this.commitResult(res, ride.repaired)
     if (reason === 'finish') {
       audio.music('victory')
       this.particles.emit(ride.visual.group.position.clone().add(new THREE.Vector3(0, 3, 0)), 80, [0xffd34d, 0xe5533d, 0x47b6e6, 0x6cc551, 0xff6fa8], { speed: 10, up: 7, size: 0.25, life: 2 })
@@ -1055,13 +1083,30 @@ export class Game {
     this.ui.show('result')
   }
 
-  /** Bank gold & progress; called when leaving the result screen. */
+  /** Leaving the result screen (progress is already banked when the ride ends). */
   finalizeResult() {
     const res = this.result
     if (!res) return
+    if (!res.committed) this.commitResult(res, false)
+    this.result = null
+  }
+
+  /** Rewarded "Gold x2": pay the ride's gold a second time and save at once. */
+  doubleResult() {
+    const res = this.result
+    if (!res || res.doubled) return
+    res.doubled = true
+    this.save.gold += res.total // matches the "total ×2" shown on the result screen
+    persist(this.save)
+  }
+
+  /** Bank gold & progress and save. */
+  private commitResult(res: RideResult, continued: boolean) {
+    res.committed = true
+    const paid = res.paid ?? { gold: 0, coins: 0, sections: 0 }
     const s = this.save
-    s.gold += res.total * (res.doubled ? 2 : 1)
-    s.rides++
+    s.gold += Math.max(0, res.total - paid.gold)
+    if (!continued) s.rides++
     s.rescued += res.rescued
     if (res.rescued > 0) platform.submitScore('animals_rescued', res.rescued)
     if (res.endless) {
@@ -1084,8 +1129,8 @@ export class Game {
       if (!s.bestTime[this.world] || res.time < s.bestTime[this.world]) s.bestTime[this.world] = res.time
     }
     // tasks & achievements
-    meta.progress('coin_collected', res.coins)
-    meta.progress('section_reached', res.sectionsThisRide)
+    meta.progress('coin_collected', Math.max(0, res.coins - paid.coins))
+    meta.progress('section_reached', Math.max(0, res.sectionsThisRide - paid.sections))
     meta.progress('animal_rescued', res.rescued)
     if (res.reason === 'finish' && res.rescued === res.passengers && res.passengers > 0) meta.progress('harbor_no_loss', 1)
     const got: string[] = []
@@ -1099,14 +1144,15 @@ export class Game {
     if (res.reason === 'finish' && res.rescued >= 8) un('harbor_8_animals')
     for (const id of got) this.ui.toastAchievement(id)
     persist(s)
-    this.result = null
   }
 
   /** Rewarded "Repair & continue": fresh boat at the last checkpoint. */
   repairAndContinue() {
     const ride = this.ride
     if (!ride) return
-    const keep = { section: ride.section, goldSections: ride.goldSections, goldAnimals: ride.goldAnimals, goldCoins: ride.goldCoins, coins: ride.coins, time: ride.time }
+    const prev = this.result
+    const paid = prev ? { gold: prev.total, coins: prev.coins, sections: prev.sectionsThisRide } : undefined
+    const keep = { section: ride.section, goldSections: ride.goldSections, goldAnimals: ride.goldAnimals, goldCoins: ride.goldCoins, coins: ride.coins, time: ride.time, paid }
     const animals = ride.boat.riders.filter((r) => r.aboard).map((r) => r.animal)
     const allAnimals = ride.animals
     const s = ride.checkpointS

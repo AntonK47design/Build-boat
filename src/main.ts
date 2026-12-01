@@ -38,6 +38,9 @@ async function boot() {
   await meta.init(save)
   const game = new Game(document.getElementById('c') as HTMLCanvasElement, save)
   const ui = new UI(game)
+  // tab switch / ad / platform pause during a ride: show the pause menu, so the ride waits for the player
+  platform.onPause((p) => { if (p && game.mode === 'ride' && !game.userPaused && (game.ride?.time ?? 0) > 1) ui.setPaused(true) })
+  document.addEventListener('visibilitychange', () => { if (document.hidden && game.mode === 'ride' && !game.userPaused && (game.ride?.time ?? 0) > 1) ui.setPaused(true) })
   await game.init(ui)
   progress(1)
   // 5. Dock is playable: hide loader and send game_ready
