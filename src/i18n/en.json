@@ -257,5 +257,12 @@
   "adventure_sub": "Rescue the animals!",
   "endless_sub": "How far can you go?",
   "tap_to_play": "Tap to play",
-  "ad_crate_short": "Free crate"
+  "ad_crate_short": "Free crate",
+  "tab_rank": "Ranking",
+  "lb_endless_distance": "Endless",
+  "lb_animals_rescued": "Animals rescued",
+  "lb_empty": "No scores yet – be the first!",
+  "lb_native": "Your scores are sent to the platform's leaderboard.",
+  "tut_steer_desktop": "Hold A / D (or click left / right of the boat) to steer",
+  "sound": "Sound"
 }

@@ -257,5 +257,12 @@
   "adventure_sub": "Rette die Tiere!",
   "endless_sub": "Wie weit kommst du?",
   "tap_to_play": "Tippen zum Spielen",
-  "ad_crate_short": "Gratis-Kiste"
+  "ad_crate_short": "Gratis-Kiste",
+  "tab_rank": "Rangliste",
+  "lb_endless_distance": "Endlos",
+  "lb_animals_rescued": "Gerettete Tiere",
+  "lb_empty": "Noch keine Einträge – sei der Erste!",
+  "lb_native": "Deine Punkte gehen an die Rangliste der Plattform.",
+  "tut_steer_desktop": "A / D halten (oder links / rechts neben das Boot klicken) zum Lenken",
+  "sound": "Ton"
 }

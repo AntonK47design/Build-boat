@@ -326,3 +326,8 @@ button.pulse { animation: pulse 1s ease-in-out infinite; }
 .dockbar button.ad span { max-width: 80px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar .worldchip { margin: 0; min-height: 36px; box-shadow: 0 3px 0 #0002; }
 .title-logo { pointer-events: none; }
+
+.task.rank { gap: 12px; }
+.task.rank .rk { min-width: 44px; font-weight: 900; font-size: 18px; display: inline-flex; align-items: center; gap: 2px; color: var(--navy); }
+.task.rank .rk .ic { width: 16px; height: 16px; color: var(--yellow-d); }
+.task.rank b { font-size: 17px; }

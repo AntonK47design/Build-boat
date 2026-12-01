@@ -100,7 +100,7 @@ export class UI {
         <div class="dockbar">
           <button data-a="build" id="btn-build">${icon('hammer')}<span>${t('build')}</span></button>
           <button data-a="passengers">${icon('paw')}<span>${t('passengers')}</span></button>
-          ${meta.dailyOk || meta.tasksOk || meta.achOk ? `<button data-a="meta" id="btn-meta" class="badge-host">${icon('star')}<span>${t('goals')}</span>${meta.hasClaimable ? '<i class="badge"></i>' : ''}</button>` : ''}
+          ${meta.dailyOk || meta.tasksOk || meta.achOk || platform.leaderboardType !== 'not_available' ? `<button data-a="meta" id="btn-meta" class="badge-host">${icon('star')}<span>${t('goals')}</span>${meta.hasClaimable ? '<i class="badge"></i>' : ''}</button>` : ''}
           ${platform.rewardedSupported ? `<button class="ad" data-a="crate" id="btn-crate">${icon('crate')}<span>${t('ad_crate_short')}</span></button>` : ''}
         </div>`
     } else if (screen === 'build') {
@@ -127,6 +127,7 @@ export class UI {
 
   private topbar(extra = '') {
     return `<div class="topbar"><div class="chip" id="gold">${icon('coin')}<span>${fmt(this.s.gold)}</span></div>${extra}<div class="spacer"></div>
+      <button class="round" data-a="mute" id="btn-mute" aria-label="${t('sound')}">${icon(this.s.settings.music || this.s.settings.sfx ? 'speaker' : 'speaker_off')}</button>
       <button class="round" data-a="settings" aria-label="${t('settings')}">${icon('gear')}</button></div>`
   }
 
@@ -313,7 +314,7 @@ export class UI {
       <div class="ridehud-right"><button class="round" data-a="pause" aria-label="${t('pause')}">${icon('pause')}</button></div>
       <div class="progress"><div class="segs">${segs}</div><div class="lbl" id="ride-sec"></div></div>
       ${rockets > 0 ? `<div class="boost"><button class="yellow" data-a="boost" id="btn-boost">${icon('rocket')}${t('boost')}</button><div class="charges" id="charges"></div></div>` : ''}
-      ${this.s.tutorial <= 1 ? `<div class="steer-arrows" id="arrows"><div id="arr-l">${icon('left')}</div><div id="arr-r">${icon('right')}</div></div><div class="tut-text" id="tut-steer">${t('tut_steer')}</div>` : ''}`
+      ${this.s.tutorial <= 1 ? (platform.isDesktop ? `<div class="tut-text" id="tut-steer">${t('tut_steer_desktop')}</div>` : `<div class="steer-arrows" id="arrows"><div id="arr-l">${icon('left')}</div><div id="arr-r">${icon('right')}</div></div><div class="tut-text" id="tut-steer">${t('tut_steer')}</div>`) : ''}`
   }
 
   updateRideHud() {
@@ -439,10 +440,13 @@ export class UI {
 
   private toolsOpen = false
 
-  private metaTab: 'daily' | 'tasks' | 'ach' = 'daily'
+  private metaTab: 'daily' | 'tasks' | 'ach' | 'rank' = 'daily'
+  private rankBoard: 'endless_distance' | 'animals_rescued' = 'endless_distance'
+  private rankCache: { id: string; rows: { rank: number; name: string; score: number }[] } | null = null
 
   private metaHtml() {
-    const tabs = ([['daily', meta.dailyOk], ['tasks', meta.tasksOk], ['ach', true]] as const).filter((x) => x[1])
+    const lb = platform.leaderboardType
+    const tabs = ([['daily', meta.dailyOk], ['tasks', meta.tasksOk], ['ach', true], ['rank', lb !== 'not_available']] as const).filter((x) => x[1])
     if (!tabs.some((x) => x[0] === this.metaTab)) this.metaTab = tabs[0][0]
     let body = ''
     if (this.metaTab === 'daily') {
@@ -461,6 +465,21 @@ export class UI {
         <div class="tbar"><i style="width:${Math.min(100, tk.progress / tk.amount * 100)}%"></i><span>${Math.min(tk.progress, tk.amount)}/${tk.amount}</span></div>
         ${tk.claimed ? `<span class="chip small">${icon('check')}</span>` : `<button class="primary ${tk.completed ? 'pulse' : ''}" data-a="claim-task" data-v="${tk.id}" ${tk.completed ? '' : 'disabled'}>${icon('coin')} ${tk.gold}</button>`}
       </div>`).join('')
+    } else if (this.metaTab === 'rank') {
+      const boards = (['endless_distance', 'animals_rescued'] as const).map((id) => `<button class="${this.rankBoard === id ? 'on' : ''}" data-a="rank-board" data-v="${id}">${t('lb_' + id)}</button>`).join('')
+      if (lb === 'in_game') {
+        const c = this.rankCache
+        if (!c || c.id !== this.rankBoard) {
+          platform.leaderboardEntries(this.rankBoard).then((rows) => { this.rankCache = { id: this.rankBoard, rows }; if (this.modal === 'meta' && this.metaTab === 'rank') this.openModal('meta') })
+        }
+        const rows = c && c.id === this.rankBoard ? c.rows : null
+        body = `<div class="seg-ctl" style="justify-content:center;margin-bottom:8px">${boards}</div>` + (rows === null ? `<p class="hint">${t('loading')}</p>`
+          : rows.length ? rows.slice(0, 50).map((r) => `<div class="task rank"><span class="rk">${r.rank <= 3 ? icon('star') : ''}${r.rank}</span><span class="tn">${escapeHtml(r.name)}</span><b>${fmt(r.score)}${this.rankBoard === 'endless_distance' ? ' m' : ''}</b></div>`).join('')
+            : `<p class="hint">${t('lb_empty')}</p>`)
+      } else {
+        // native leaderboards are shown by the platform itself
+        body = `<p class="hint">${t('lb_native')}</p>` + (lb === 'native_popup' ? `<div class="seg-ctl" style="justify-content:center">${(['endless_distance', 'animals_rescued'] as const).map((id) => `<button class="primary" data-a="rank-popup" data-v="${id}">${t('lb_' + id)}</button>`).join('')}</div>` : '')
+      }
     } else {
       body = ACHIEVEMENTS.map((id) => `<div class="task ${meta.unlocked.has(id) ? '' : 'locked'}"><div class="tn">${icon(meta.unlocked.has(id) ? 'star' : 'lock')} ${t('ach_' + id)}</div></div>`).join('')
     }
@@ -688,7 +707,9 @@ export class UI {
       case 'animals': this.openModal('animals'); break
       case 'worlds': this.openModal('worlds'); break
       case 'meta': this.openModal('meta'); break
-      case 'meta-tab': this.metaTab = v as 'daily'; this.openModal('meta'); break
+      case 'meta-tab': this.metaTab = v as 'daily'; this.rankCache = null; this.openModal('meta'); break
+      case 'rank-board': this.rankBoard = v as 'endless_distance'; this.openModal('meta'); break
+      case 'rank-popup': platform.showLeaderboardPopup(v!); break
       case 'claim-daily': {
         const id = await meta.claimDaily(s)
         if (id) { audio.play('chest'); this.toast(t('claimed'), 'gold') }
@@ -872,6 +893,16 @@ export class UI {
         this.openModal('settings')
         break
       }
+      case 'mute': {
+        const on = !(s.settings.music || s.settings.sfx)
+        s.settings.music = s.settings.sfx = on
+        audio.musicOn = audio.sfxOn = on
+        audio.applyMute()
+        persist(s)
+        const b = document.getElementById('btn-mute')
+        if (b) b.innerHTML = icon(on ? 'speaker' : 'speaker_off')
+        break
+      }
       case 'gfx':
         s.settings.graphics = v as 'auto'
         g.stage.setMode(s.settings.graphics)
@@ -973,3 +1004,7 @@ export class UI {
 }
 
 export { plateDims }
+
+function escapeHtml(s: string) {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+}

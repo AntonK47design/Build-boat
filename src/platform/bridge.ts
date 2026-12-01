@@ -36,6 +36,15 @@ class Platform {
 
   get isYouTube() { return this.id === 'youtube' }
 
+  /** Touch controls follow device.type (Playgama 1.5.4), not the screen width. */
+  get isDesktop(): boolean {
+    try {
+      const t = this.ready ? B().device?.type : null
+      if (t) return t === 'desktop'
+    } catch { /* fall back */ }
+    return !matchMedia('(pointer: coarse)').matches
+  }
+
   onPause(f: Listener<boolean>) { this.pauseL.push(f) }
   onAudio(f: Listener<boolean>) { this.audioL.push(f) }
 
@@ -96,6 +105,32 @@ class Platform {
       b.advertisement.on(b.EVENT_NAME.REWARDED_STATE_CHANGED, h)
       try { b.advertisement.showRewarded(placement) } catch { b.advertisement.off(b.EVENT_NAME.REWARDED_STATE_CHANGED, h); resolve(false) }
     })
+  }
+
+  /** not_available | in_game | native | native_popup */
+  get leaderboardType(): string {
+    if (!this.ready) return 'not_available'
+    try { return String(B().leaderboards.type ?? 'not_available') } catch { return 'not_available' }
+  }
+
+  submitScore(id: string, score: number) {
+    if (this.leaderboardType === 'not_available' || score <= 0) return
+    B().leaderboards.setScore(id, Math.round(score)).catch((e: unknown) => console.warn('setScore failed', e))
+  }
+
+  async leaderboardEntries(id: string): Promise<{ rank: number; name: string; score: number; photo?: string }[]> {
+    if (this.leaderboardType !== 'in_game') return []
+    try {
+      const list = await B().leaderboards.getEntries(id)
+      return (list ?? []).map((e: any) => ({ rank: Number(e.rank), name: String(e.name || '—'), score: Number(e.score), photo: e.photo }))
+    } catch (e) {
+      console.warn('getEntries failed', e)
+      return []
+    }
+  }
+
+  showLeaderboardPopup(id: string) {
+    if (this.leaderboardType === 'native_popup') B().leaderboards.showNativePopup(id).catch(() => {})
   }
 
   track(event: string, data?: Record<string, string | number | boolean>) {

@@ -160,5 +160,23 @@
       "id": "harbor_8_animals",
       "name": "Harbor with 8 animals aboard"
     }
-  ]
+  ],
+  "leaderboards": [
+    {
+      "id": "endless_distance",
+      "isMain": true
+    },
+    {
+      "id": "animals_rescued"
+    }
+  ],
+  "saas": {
+    "publicToken": "cmx4gnow41mi4ie0hkq6hxlnr",
+    "leaderboards": {
+      "platforms": [
+        "playgama",
+        "qa_tool"
+      ]
+    }
+  }
 }

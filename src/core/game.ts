@@ -998,7 +998,9 @@ export class Game {
     s.gold += res.total * (res.doubled ? 2 : 1)
     s.rides++
     s.rescued += res.rescued
+    if (res.rescued > 0) platform.submitScore('animals_rescued', res.rescued)
     if (res.endless) {
+      platform.submitScore('endless_distance', res.distance)
       if (res.distance > (s.endlessBest[this.world] ?? 0)) s.endlessBest[this.world] = res.distance
       platform.track('endless_end', { world: this.world, distance: res.distance, reason: res.reason })
     }
