@@ -2,7 +2,7 @@ import { icon, blockIcon } from './icons'
 import { t, fmt, LANGUAGES, setLanguage, lang } from '../i18n'
 import type { Game } from '../core/game'
 import {
-  ANIMALS, ANIMAL_ORDER, BLOCKS, BLOCK_ORDER, BLOCK_DISPLAY, FIRST_SPECIAL_COLOR, CAPTAIN_CRATE_COOLDOWN_MS, COLORS, SHIPYARD_SIZES, UPGRADES, budgetForLevel, hullMultiplier, magnetRange, rareChance,
+  ANIMALS, ANIMAL_ORDER, BLOCKS, BLOCK_ORDER, BLOCK_DISPLAY, FIRST_SPECIAL_COLOR, CAPTAIN_CRATE_COOLDOWN_MS, COLORS, SHIPYARD_SIZES, UPGRADES, budgetForLevel, hullMultiplier, magnetRange, rareChance, agility,
   type AnimalId, type BlockId,
 } from '../config/data'
 import { blockBudget, canUse, isAvailable, owned, persist, plateDims } from '../core/save'
@@ -58,6 +58,11 @@ export class UI {
       if (el.dataset.c) this.action(el.dataset.c, el.value)
     })
     setInterval(() => this.updateHand(), 150)
+    meta.onTasksDone = (ids) => {
+      for (const id of ids) this.toast(`${t('task_done')}: ${t('task_' + id)}`, 'gold')
+      audio.play('checkpoint')
+    }
+    meta.onChange = () => this.refreshBadge()
     setInterval(() => { if (this.screen === 'dock' && !this.modal) this.updateCrate() }, 1000)
   }
 
@@ -111,6 +116,18 @@ export class UI {
   private topbar(extra = '') {
     return `<div class="topbar"><div class="chip" id="gold">${icon('coin')}<span>${fmt(this.s.gold)}</span></div>${extra}<div class="spacer"></div>
       <button class="round" data-a="settings" aria-label="${t('settings')}">${icon('gear')}</button></div>`
+  }
+
+  /** Red dot on the Goals button, kept in sync with async Bridge updates. */
+  refreshBadge() {
+    const b = document.getElementById('btn-meta')
+    if (b) {
+      const has = meta.hasClaimable
+      const dot = b.querySelector('.badge')
+      if (has && !dot) b.insertAdjacentHTML('beforeend', '<i class="badge"></i>')
+      if (!has && dot) dot.remove()
+    }
+    if (this.modal === 'meta') this.openModal('meta')
   }
 
   refreshGold() {
@@ -182,8 +199,10 @@ export class UI {
     const bs = document.getElementById('bstats')
     if (bs) {
       const hp = Math.round(ed.bp.blocks.reduce((sum, b) => sum + BLOCKS[typeOf(b)].hp, 0) * hullMultiplier(this.s.upgrades.hull))
-      const steer = st.rudders >= 2 ? 3 : st.rudders === 1 ? 2 : 1
-      const dots = (n: number) => [1, 2, 3].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')
+      const mass = st.weight + this.game.passengerList().length * 2
+      const agi = agility(mass, st.rudders, st.motors)
+      const steer = Math.max(1, Math.min(5, Math.round(agi * 3.2)))
+      const dots = (n: number) => [1, 2, 3, 4, 5].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')
       const cap = st.seats + st.cages * 3
       bs.innerHTML = `<span class="st" title="${t('stat_hp')}">${icon('heart')} ${fmt(hp)}</span>
         <span class="st" title="${t('stat_steer')}">${icon('rotate')}<span class="dots">${dots(steer)}</span></span>
@@ -420,17 +439,21 @@ export class UI {
       }).join('')}</div>
       ${d.claimable ? `<button class="primary big" data-a="claim-daily" style="width:100%;margin-top:10px">${icon('chest')} ${t('claim')}</button>` : `<p class="hint">${t('daily_come_back')}</p>`}`
     } else if (this.metaTab === 'tasks') {
-      body = meta.tasks.map((tk) => `<div class="task">
-        <div class="tn">${t('task_' + tk.id)}<span class="tt">${t(tk.type === 'weekly' ? 'weekly' : 'daily_t')}</span></div>
+      const order = (x: typeof meta.tasks[number]) => (x.completed && !x.claimed ? 0 : x.claimed ? 2 : 1)
+      body = [...meta.tasks].sort((a, b) => order(a) - order(b)).map((tk) => `<div class="task ${tk.completed && !tk.claimed ? 'done' : tk.claimed ? 'claimed' : ''}">
+        <div class="tn">${tk.completed && !tk.claimed ? `<span class="donetag">${icon('check')} ${t('task_done')}</span>` : ''}${t('task_' + tk.id)}<span class="tt">${t(tk.type === 'weekly' ? 'weekly' : 'daily_t')}</span></div>
         <div class="tbar"><i style="width:${Math.min(100, tk.progress / tk.amount * 100)}%"></i><span>${Math.min(tk.progress, tk.amount)}/${tk.amount}</span></div>
-        ${tk.claimed ? `<span class="chip small">${icon('check')}</span>` : `<button class="primary" data-a="claim-task" data-v="${tk.id}" ${tk.completed ? '' : 'disabled'}>${icon('coin')} ${tk.gold}</button>`}
+        ${tk.claimed ? `<span class="chip small">${icon('check')}</span>` : `<button class="primary ${tk.completed ? 'pulse' : ''}" data-a="claim-task" data-v="${tk.id}" ${tk.completed ? '' : 'disabled'}>${icon('coin')} ${tk.gold}</button>`}
       </div>`).join('')
     } else {
       body = ACHIEVEMENTS.map((id) => `<div class="task ${meta.unlocked.has(id) ? '' : 'locked'}"><div class="tn">${icon(meta.unlocked.has(id) ? 'star' : 'lock')} ${t('ach_' + id)}</div></div>`).join('')
     }
     return `<div class="backdrop"><div class="modal">
       <header><h2>${icon('star')} ${t('goals')}</h2><div class="chip" id="gold">${icon('coin')}<span>${fmt(this.s.gold)}</span></div><button class="round" data-a="close">${icon('close')}</button></header>
-      <div class="tabs">${tabs.map(([k]) => `<button class="${this.metaTab === k ? 'on' : ''}" data-a="meta-tab" data-v="${k}">${t('tab_' + k)}</button>`).join('')}</div>
+      <div class="tabs">${tabs.map(([k]) => {
+        const n = k === 'tasks' ? meta.claimableTasks : k === 'daily' && meta.daily.claimable ? 1 : 0
+        return `<button class="badge-host ${this.metaTab === k ? 'on' : ''}" data-a="meta-tab" data-v="${k}">${t('tab_' + k)}${n ? `<i class="badge num">${n}</i>` : ''}</button>`
+      }).join('')}</div>
       <div class="body">${body}</div></div></div>`
   }
 

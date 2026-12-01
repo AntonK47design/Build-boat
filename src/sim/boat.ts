@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { RAPIER, type Physics } from './physics'
 import {
   ANIMALS, BALLOON_LIFT, BLOCKS, DAMAGE_FACTOR, DAMAGE_MIN_SPEED, MOTOR_THRUST, ROCKET_CHARGES, ROCKET_DURATION, ROCKET_FORCE,
-  BURN_TIME, CAGE_SLOTS, FLAMMABLE, SHIELD_POOL, SPLASH_FACTOR, SPLASH_MIN_SPEED, hullMultiplier, type AnimalId, type BlockDef,
+  BURN_TIME, CAGE_SLOTS, agility, steadiness, sturdiness, FLAMMABLE, SHIELD_POOL, SPLASH_FACTOR, SPLASH_MIN_SPEED, hullMultiplier, type AnimalId, type BlockDef,
 } from '../config/data'
 import { typeOf, type Blueprint, type BlockEntry } from '../build/blueprint'
 import { cellToLocal } from '../render/models'
@@ -246,11 +246,11 @@ export class Boat {
     if (inWater) {
       // steering: approach a target lateral speed
       const latV = lv.x * right.x + lv.z * right.z
-      const steerPower = 0.4 + 0.6 * Math.min(rudders, 2) / 2
-      const maxLat = 11.5 * steerPower
+      const agi = Math.min(1.8, agility(mass, rudders, motors))
+      const maxLat = 11.5 * 0.7 * agi
       if (steer !== 0) {
         const dv = steer * maxLat - latV
-        const k = Math.min(1, 6 * dt) * mass
+        const k = Math.min(1, 6 * Math.min(1.3, agi) * dt) * mass
         this.body.applyImpulse({ x: right.x * dv * k, y: 0, z: right.z * dv * k }, true)
       }
       // gentle pull to the middle (the current follows the river centre)
@@ -261,7 +261,7 @@ export class Boat {
         const dist = Math.hypot(dx, dz)
         const reach = wp2.r * 1.7
         if (dist > reach || dist < 0.01) continue
-        const k3 = (1 - dist / reach) * mass * dt
+        const k3 = (1 - dist / reach) * mass * dt * steadiness(mass)
         const nx = dx / dist, nz = dz / dist
         this.body.applyImpulse({ x: (nx * 7 - nz * 9) * k3, y: 0, z: (nz * 7 + nx * 9) * k3 }, true)
         this.body.applyTorqueImpulse({ x: 0, y: 2.5 * k3 * (this.dims[0] + this.dims[1]), z: 0 }, true)
@@ -270,7 +270,7 @@ export class Boat {
       // rapids shove the boat sideways
       if (this.current && sm.rapid > 0.2) {
         const tt = performance.now() * 0.001
-        const shove = (Math.sin(tt * 2.1 + this.s * 0.35) + 0.6 * Math.sin(tt * 3.7 + this.s * 0.9)) * sm.rapid * 3.2 * mass * dt
+        const shove = (Math.sin(tt * 2.1 + this.s * 0.35) + 0.6 * Math.sin(tt * 3.7 + this.s * 0.9)) * sm.rapid * 3.2 * mass * dt * steadiness(mass)
         this.body.applyImpulse({ x: right.x * shove, y: 0, z: right.z * shove }, true)
       }
       if (this.current && !river.islands.some((is) => this.s > is.s0 && this.s < is.s1)) {
@@ -328,7 +328,7 @@ export class Boat {
     const v = this.preVelocityAt(wp, new THREE.Vector3()).sub(otherVel)
     const speed = normal ? Math.max(Math.abs(v.dot(normal)), v.length() * 0.8) : v.length() * 0.8
     if (speed <= DAMAGE_MIN_SPEED) return speed
-    let dmg = (speed - DAMAGE_MIN_SPEED) * DAMAGE_FACTOR * factor
+    let dmg = (speed - DAMAGE_MIN_SPEED) * DAMAGE_FACTOR * factor * sturdiness(this.body.mass())
     if (b.def.id === 'rubber') dmg *= 0.5
     if (b.def.id === 'ice') dmg *= 0.6 // slides off
     this.damage(blockIndex, dmg)

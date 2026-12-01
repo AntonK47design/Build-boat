@@ -82,10 +82,10 @@
   "d_wood": "The all-rounder.",
   "d_plank": "Half height, light. Great for decks.",
   "d_foam": "Super light, but fragile.",
-  "d_stone": "Very tough, very heavy.",
+  "d_stone": "Very tough, very heavy: steadier but less nimble.",
   "d_rubber": "Halves impact damage.",
   "d_seat": "One animal rides safely.",
-  "d_rudder": "Better steering. Without one, the boat steers poorly.",
+  "d_rudder": "Better steering. Heavy boats need rudders to stay nimble.",
   "d_motor": "Constant forward thrust.",
   "d_rocket": "Boost button, 3 charges per ride.",
   "d_balloon": "Lifts the boat a little and softens waterfalls.",
@@ -245,10 +245,11 @@
   "t_fortress": "Fire fortress",
   "needs_shipyard": "Needs a bigger shipyard",
   "stat_hp": "Total block HP",
-  "stat_steer": "Steering",
+  "stat_steer": "Agility (light boats and rudders steer faster)",
   "stat_power": "Motors + rockets",
   "endless": "Endless",
   "distance": "{m} m",
   "best_m": "Best {m} m",
-  "more": "More tools"
+  "more": "More tools",
+  "task_done": "Task complete"
 }

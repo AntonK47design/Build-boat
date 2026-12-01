@@ -82,10 +82,10 @@
   "d_wood": "Der Allrounder.",
   "d_plank": "Halbe Höhe, leicht. Ideal für Decks.",
   "d_foam": "Sehr leicht, aber zerbrechlich.",
-  "d_stone": "Sehr robust, sehr schwer.",
+  "d_stone": "Sehr robust, sehr schwer: stabiler, aber weniger wendig.",
   "d_rubber": "Halbiert Aufprallschaden.",
   "d_seat": "Ein Tier fährt sicher mit.",
-  "d_rudder": "Bessere Lenkung. Ohne Ruder lenkt das Boot schwach.",
+  "d_rudder": "Bessere Lenkung. Schwere Boote brauchen Ruder, um wendig zu bleiben.",
   "d_motor": "Dauerschub nach vorn.",
   "d_rocket": "Boost per Button, 3 Ladungen pro Fahrt.",
   "d_balloon": "Hebt das Boot leicht an, dämpft Wasserfälle.",
@@ -245,10 +245,11 @@
   "t_fortress": "Feuerfestung",
   "needs_shipyard": "Braucht eine größere Werft",
   "stat_hp": "HP aller Blöcke",
-  "stat_steer": "Lenkung",
+  "stat_steer": "Wendigkeit (leichte Boote und Ruder lenken schneller)",
   "stat_power": "Motoren + Raketen",
   "endless": "Endlos",
   "distance": "{m} m",
   "best_m": "Rekord {m} m",
-  "more": "Weitere Werkzeuge"
+  "more": "Weitere Werkzeuge",
+  "task_done": "Aufgabe erledigt"
 }

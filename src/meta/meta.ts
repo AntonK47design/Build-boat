@@ -89,6 +89,7 @@ class Meta {
     if (r.color !== undefined && !save.specialColors.includes(r.color)) save.specialColors.push(r.color)
     persist(save)
     await this.refreshDaily().catch(() => {})
+    this.onChange()
     return id
   }
 
@@ -100,13 +101,29 @@ class Meta {
     save.gold += t.gold
     persist(save)
     await this.refreshTasks().catch(() => {})
+    this.onChange()
     return true
   }
 
+  /** Called with the ids of tasks that just became complete. */
+  onTasksDone: (ids: string[]) => void = () => {}
+  /** Called whenever task/daily state changed (refresh badges). */
+  onChange: () => void = () => {}
+  private queue: Promise<void> = Promise.resolve()
+
   progress(metric: string, amount = 1) {
     if (!this.tasksOk || amount <= 0) return
-    B().tasks.addProgress(metric, amount).then(() => this.refreshTasks()).catch(() => {})
+    this.queue = this.queue.then(async () => {
+      const before = new Set(this.tasks.filter((t) => t.completed).map((t) => t.id))
+      await B().tasks.addProgress(metric, amount)
+      await this.refreshTasks()
+      const done = this.tasks.filter((t) => t.completed && !t.claimed && !before.has(t.id)).map((t) => t.id)
+      if (done.length) this.onTasksDone(done)
+      this.onChange()
+    }).catch(() => {})
   }
+
+  get claimableTasks() { return this.tasks.filter((t) => t.completed && !t.claimed).length }
 
   /** Unlock once; returns true if it is new. */
   unlock(save: SaveData, id: string) {

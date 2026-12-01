@@ -1,3 +1,4 @@
+import { MIN_GAP } from '../config/data'
 // Hand-built world layouts. Identical for every player.
 // Each section is assembled from the building blocks of the GDD
 // (curve, narrow, waterfall, rapids, obstacle alley).
@@ -424,7 +425,7 @@ function passable(obs: ObstacleSpec[], at: number, w: number) {
   let edge = -w / 2, best = 0
   for (const [a, b] of blocks) { best = Math.max(best, a - edge); edge = Math.max(edge, b) }
   best = Math.max(best, w / 2 - edge)
-  return best >= 6.5
+  return best >= MIN_GAP + 0.3
 }
 
 /** Conservative river width at a local position (narrows/islands, smoothed by ±7 m). */
@@ -436,7 +437,7 @@ function widthAt(sec: SectionSpec, at: number) {
 
 /** Remove static obstacles until a boat of 5 blocks always finds a 6.2 m gap. */
 function ensurePassable(sec: SectionSpec) {
-  const need = 6.2
+  const need = MIN_GAP
   for (let guard = 0; guard < 40; guard++) {
     let fixed = true
     for (let at = 0; at < sec.length && fixed; at += 0.5) {

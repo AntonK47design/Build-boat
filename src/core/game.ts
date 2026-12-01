@@ -12,7 +12,7 @@ import {
   ANIMALS, BLOCKS, BURN_DPS, CAGE_SLOTS, CANNON_COOLDOWN, CANNON_RANGE, FIREBALL_DAMAGE, FIREPROOF, GEYSER_DPS, HEAT_RESISTANT, ICE_MELT_DPS, DECK_BONUS, GOLD_BLOCK_BONUS, GOLD_BLOCK_MAX, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
   WORLD_FACTOR, WORLD_UNLOCK_SECTION, magnetRange, sectionGold, type AnimalId, type BlockId,
 } from '../config/data'
-import { blockBudget, canUse, ensureInventoryCovers, owned, persist, plateDims, type SaveData } from './save'
+import { blockBudget, canUse, ensureInventoryCovers, migrateDims, owned, persist, plateDims, type SaveData } from './save'
 import { Editor, type EditorRules } from '../build/editor'
 import { cloneBp, stats, typeOf, type Blueprint } from '../build/blueprint'
 import { platform } from '../platform/bridge'
@@ -125,6 +125,7 @@ export class Game {
     this.stage = new Stage(canvas, pal.sky, pal.fog)
     this.river = new River(WORLDS[save.world - 1])
     this.particles = new Particles(this.stage.scene, 900)
+    migrateDims(save)
     ensureInventoryCovers(save)
     this.passengers = { ...save.lastPassengers }
   }

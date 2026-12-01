@@ -139,9 +139,26 @@ export const UPGRADES: UpgradeDef[] = [
   { id: 'chestLuck', levels: 3, cost: (l) => [500, 1500, 4000][l] },
 ]
 /** Build plate W x L x H per shipyard level (0..4). */
+/** The plate grows mostly in length and height; max width 7 fits every river gap. */
 export const SHIPYARD_SIZES: [number, number, number][] = [
+  [5, 7, 3], [5, 8, 4], [6, 9, 4], [6, 11, 5], [7, 13, 6],
+]
+/** Sizes before the width cap (used to migrate old saves). */
+export const OLD_SHIPYARD_SIZES: [number, number, number][] = [
   [5, 7, 3], [6, 8, 4], [7, 9, 4], [8, 11, 5], [9, 13, 6],
 ]
+/** Every gap in the river is at least this wide (max boat width + margin). */
+export const MIN_GAP = 7.8
+
+// ------------------------------------------------- size vs. agility trade-off
+const REF_MASS = 95 // starter raft with two penguins
+/** Steering: rudders, boat mass (light = nimble) and motors. ~1 for the starter raft. */
+export const agility = (mass: number, rudders: number, motors: number) =>
+  (0.4 + 0.6 * Math.min(rudders, 2) / 2) / 0.7 * Math.min(1.3, Math.max(0.6, Math.sqrt(REF_MASS / Math.max(mass, 1)))) * (1 + 0.07 * Math.min(motors, 4))
+/** How much rapids/whirlpools push the boat around (heavy = steady). */
+export const steadiness = (mass: number) => Math.min(1.25, Math.max(0.4, Math.sqrt(REF_MASS / Math.max(mass, 1))))
+/** Impact damage multiplier (heavy boats shrug off hits). */
+export const sturdiness = (mass: number) => Math.min(1, Math.max(0.65, Math.pow(REF_MASS / Math.max(mass, 1), 0.3)))
 export const budgetForLevel = (l: number) => (l >= 10 ? 120 : 40 + l * 8)
 export const hullMultiplier = (l: number) => 1 + 0.1 * l
 export const magnetRange = (l: number) => [6, 7.5, 9, 10][l]
