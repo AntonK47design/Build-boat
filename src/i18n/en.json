@@ -268,5 +268,13 @@
   "tut_steer_desktop": "Hold A / D (or click left / right of the boat) to steer",
   "sound": "Sound",
   "new_world_title": "World {n} unlocked!",
-  "new_world_tap": "Tap to open the world map"
+  "new_world_tap": "Tap to open the world map",
+  "tip_destroyed": "Wood can't take these rocks. Build a stronger raft!",
+  "tip_sunk": "Too heavy! Add more blocks that float.",
+  "tip_stuck": "Stuck! A stronger, nimbler raft gets through.",
+  "gift_title": "Captain's gift: {n} stone blocks",
+  "gift_sub": "Almost 3× tougher than wood",
+  "tut_place_stone": "Add stone to your raft: tap a block face ({n} left)",
+  "upgrade_call": "Your raft broke!",
+  "upgrade_call_sub": "Make it stronger · tap to build"
 }

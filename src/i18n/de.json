@@ -267,5 +267,13 @@
   "tut_steer_desktop": "A / D halten (oder links / rechts neben das Boot klicken) zum Lenken",
   "sound": "Ton",
   "new_world_title": "Welt {n} freigeschaltet!",
-  "new_world_tap": "Tippen, um die Weltkarte zu öffnen"
+  "new_world_tap": "Tippen, um die Weltkarte zu öffnen",
+  "tip_destroyed": "Holz hält diese Felsen nicht aus. Bau ein stärkeres Floß!",
+  "tip_sunk": "Zu schwer! Füge mehr schwimmende Blöcke hinzu.",
+  "tip_stuck": "Festgefahren! Ein stärkeres, wendigeres Floß kommt durch.",
+  "gift_title": "Geschenk vom Kapitän: {n} Steinblöcke",
+  "gift_sub": "Fast 3× stabiler als Holz",
+  "tut_place_stone": "Bau Stein an dein Floß: tippe auf eine Blockfläche ({n} übrig)",
+  "upgrade_call": "Dein Floß ist kaputt!",
+  "upgrade_call_sub": "Mach es stärker · tippen zum Bauen"
 }

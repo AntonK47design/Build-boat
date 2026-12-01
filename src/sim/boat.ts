@@ -328,12 +328,15 @@ export class Boat {
     const v = this.preVelocityAt(wp, new THREE.Vector3()).sub(otherVel)
     const speed = normal ? Math.max(Math.abs(v.dot(normal)), v.length() * 0.8) : v.length() * 0.8
     if (speed <= DAMAGE_MIN_SPEED) return speed
-    let dmg = (speed - DAMAGE_MIN_SPEED) * DAMAGE_FACTOR * factor * sturdiness(this.body.mass())
+    let dmg = (speed - DAMAGE_MIN_SPEED) * DAMAGE_FACTOR * factor * sturdiness(this.body.mass()) * this.damageMult
     if (b.def.id === 'rubber') dmg *= 0.5
     if (b.def.id === 'ice') dmg *= 0.6 // slides off
     this.damage(blockIndex, dmg)
     return speed
   }
+
+  /** Extra impact damage factor (fragile starter raft on the very first ride). */
+  damageMult = 1
 
   /** Damage the shields still absorb in this section. */
   shieldPool = 0

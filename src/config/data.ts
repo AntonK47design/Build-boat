@@ -180,4 +180,11 @@ export const SINK_TIME = 3
 export const STUCK_TIME = 8
 export const STUCK_DIST = 1
 export const MIN_BLOCKS = 3
+// ------------------------------------------------------- first-ride onboarding
+/** Impact damage on a new player's very first ride: the starter raft breaks after ~20 s, not ~50 s. */
+export const FIRST_RIDE_DAMAGE = 2.5
+/** Stone blocks the captain hands out after the first wreck (makes the first upgrade count). */
+export const GIFT_STONE = 10
+/** Seconds of slow-motion wreck before the result screen. */
+export const WRECK_TIME = 1.8
 export const MAX_DEBRIS = 30

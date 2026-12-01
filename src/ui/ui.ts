@@ -32,6 +32,8 @@ export class UI {
   private shopTab: 'blocks' | 'parts' | 'upgrades' = 'parts'
   private steeredTime = 0
   private tutPlaced = 0
+  /** Build tutorial just finished: point at "Set sail" until the player leaves build mode. */
+  private pointSail = false
   private resultBusy = false
   private harborFind: Find | null = null
   private harborBonus: Find | null = null
@@ -69,6 +71,9 @@ export class UI {
 
   private get s() { return this.game.save }
 
+  /** Has ridden (and wrecked) but never finished the build tutorial: Build comes first on the dock. */
+  needsUpgrade() { return this.s.rides > 0 && this.s.tutorial < 4 && !(this.s.harborReached.length > 0) }
+
   // ================================================================ screens
   show(screen: Screen) {
     telemetry.where = screen
@@ -79,6 +84,7 @@ export class UI {
       if (platform.rewardedSupported && r.canRepair) telemetry.send('ad_offer', { placement: 'repair_continue' })
     }
     this.screen = screen
+    if (screen !== 'build' && screen !== 'test') this.pointSail = false
     this.closeModal()
     const s = this.s
     let html = ''
@@ -87,7 +93,7 @@ export class UI {
       const bestSec = s.bestSection[w] ?? 0
       const bestM = s.endlessBest[w] ?? 0
       html = `
-        <div class="split ${this.newWorld ? 'has-banner' : ''}" id="split">
+        <div class="split ${this.newWorld || this.needsUpgrade() ? 'has-banner' : ''}" id="split">
           <button class="half normal" data-a="pick" data-v="go" id="btn-go">
             <span class="hi">${icon('flag')}</span>
             <span class="ht">${t('adventure')}</span>
@@ -104,11 +110,13 @@ export class UI {
           </button>
         </div>
         ${this.topbar(`<button class="chip small worldchip ${this.newWorld ? 'glow' : ''}" data-a="worlds" id="btn-worlds">${icon('map')} ${t('world_n', { n: w })}${this.newWorld ? '<i class="badge"></i>' : ''}</button>`)}
-        ${this.newWorld
+        ${this.needsUpgrade()
+          ? `<button class="newworld upgradecall" data-a="build" id="btn-upgradecall">${icon('hammer')}<span><b>${t('upgrade_call')}</b><small>${t('upgrade_call_sub')}</small></span>${icon('right')}</button>`
+          : this.newWorld
           ? `<button class="newworld" data-a="worlds" id="btn-newworld">${icon('map')}<span><b>${t('new_world_title', { n: this.newWorld })}</b><small>${t('world_' + this.newWorld)} · ${t('new_world_tap')}</small></span>${icon('right')}</button>`
           : `<div class="title-logo">${t('title')}</div>`}
         <div class="dockbar">
-          <button data-a="build" id="btn-build">${icon('hammer')}<span>${t('build')}</span></button>
+          <button data-a="build" id="btn-build" class="${this.needsUpgrade() ? 'glow' : ''}">${icon('hammer')}<span>${t('build')}</span></button>
           <button data-a="passengers">${icon('paw')}<span>${t('passengers')}</span></button>
           ${meta.dailyOk || meta.tasksOk || meta.achOk || platform.leaderboardType !== 'not_available' ? `<button data-a="meta" id="btn-meta" class="badge-host">${icon('star')}<span>${t('goals')}</span>${meta.hasClaimable ? '<i class="badge"></i>' : ''}</button>` : ''}
           ${platform.rewardedSupported ? `<button class="ad" data-a="crate" id="btn-crate">${icon('crate')}<span>${t('ad_crate_short')}</span></button>` : ''}
@@ -199,10 +207,10 @@ export class UI {
         <button data-a="templates">${icon('folder')} ${t('templates')}</button>
         <button class="blue" data-a="test">${icon('wave')} ${t('test')}</button>
         <button data-a="build-done" id="btn-build-done">${icon('check')} ${t('back')}</button>
-        <button class="primary" data-a="build-go">${icon('play')} ${t('go')}</button>
+        <button class="primary" data-a="build-go" id="btn-build-go">${icon('play')} ${t('go')}</button>
       </div>
       <div class="blockbar scroll">${items}</div>
-      ${this.s.tutorial === 3 ? `<div class="tut-text build-tut" id="tut-place">${t('tut_place', { n: Math.max(0, 3 - this.tutPlaced) })}</div>` : ''}`
+      ${this.s.tutorial === 3 ? `<div class="tut-text build-tut" id="tut-place">${this.tutPlaceText()}</div>` : ''}`
   }
 
   updateBuild(err?: PlaceError) {
@@ -251,15 +259,33 @@ export class UI {
       <span class="meter"><i style="width:${Math.min(100, ratio * 50)}%"></i></span><span>${pct}%</span>${ok ? '' : `<span>${t('sinks')}</span>`}`
   }
 
+  private tutPlaceText() {
+    const n = Math.max(0, 3 - this.tutPlaced)
+    return this.game.editor?.selected === 'stone' ? t('tut_place_stone', { n }) : t('tut_place', { n })
+  }
+
+  /** Placed block: the HP stat pops (+hp) so a stronger raft is visible; tutorial counts to 3. */
   onBlockPlaced() {
+    const id = this.game.editor?.selected
+    const hpChip = document.querySelector('#bstats .st')
+    if (id && hpChip && this.s.tutorial < 4) {
+      const pop = document.createElement('i')
+      pop.className = 'hp-pop'
+      pop.textContent = `+${Math.round(BLOCKS[id].hp * hullMultiplier(this.s.upgrades.hull))}`
+      hpChip.appendChild(pop)
+      hpChip.classList.remove('bump'); void (hpChip as HTMLElement).offsetWidth; hpChip.classList.add('bump')
+      setTimeout(() => pop.remove(), 900)
+    }
     if (this.s.tutorial === 3) {
       this.tutPlaced++
       const el = document.getElementById('tut-place')
-      if (el) el.textContent = t('tut_place', { n: Math.max(0, 3 - this.tutPlaced) })
+      if (el) el.textContent = this.tutPlaceText()
       if (this.tutPlaced >= 3) {
         this.setTutorial(4)
         el?.remove()
         this.toast(t('tut_go'))
+        this.pointSail = true
+        this.updateHand()
       }
     }
   }
@@ -395,6 +421,8 @@ export class UI {
     return `<div class="backdrop"><div class="modal">
       <header><h2>${t(titleKey)}</h2></header>
       <div class="body">
+        ${r.reason !== 'finish' && r.reason !== 'quit' && this.s.tutorial < 4 ? `<div class="wreck-tip">${t('tip_' + r.reason)}</div>` : ''}
+        ${r.gift ? `<div class="gift">${blockIcon(BLOCKS.stone.color, 'stone')}<span><b>${t('gift_title', { n: r.gift })}</b><small>${t('gift_sub')}</small></span></div>` : ''}
         <div class="center"><div class="chip">${icon('flag')} ${r.endless ? t('distance', { m: fmt(r.distance) }) : `${t('reached')}: ${t('section', { n: r.section })}`}</div> ${r.newBest ? `<div class="chip small" style="background:#ffd34d">${icon('star')} ${t('new_record')}</div>` : ''}</div>
         <div class="lines">
           <div><span>${t('sections_gold')}</span><span>${fmt(r.sectionGold)}</span></div>
@@ -727,14 +755,13 @@ export class UI {
         // Wrecked → build a better raft: the core loop, one tap from the result screen.
         telemetry.send('result_action', { action: 'build', reason: g.result?.reason ?? '' })
         g.finalizeResult()
-        this.setTutorial(2)
-        this.setTutorial(3)
         this.resultInterstitial()
         g.enterDock()
-        g.enterBuild()
+        this.enterUpgradeBuild()
         break
       }
       case 'build':
+        if (this.needsUpgrade()) { this.enterUpgradeBuild(); break }
         if (s.tutorial === 2) this.setTutorial(3)
         g.enterBuild()
         break
@@ -1011,6 +1038,28 @@ export class UI {
     }
   }
 
+  /** Build mode after a wreck: tutorial "place 3 blocks", with the gifted stone already in hand. */
+  private enterUpgradeBuild() {
+    if (this.s.tutorial < 4) { this.setTutorial(2); this.setTutorial(3) }
+    this.tutPlaced = 0
+    this.game.enterBuild()
+    const ed = this.game.editor
+    if (ed && this.s.tutorial === 3 && owned(this.s, 'stone') - (countByType(ed.bp).stone ?? 0) > 0) {
+      ed.selected = 'stone'
+      ed.tool = 'place'
+      this.show('build')
+    }
+  }
+
+  /** Big banner over the wreck before the result screen: what happened and what to do about it. */
+  showWreck(reason: 'destroyed' | 'sunk' | 'stuck') {
+    const titleKey = { destroyed: 'result_destroyed', sunk: 'result_sunk', stuck: 'result_stuck' }[reason]
+    const el = document.createElement('div')
+    el.className = 'wreck'
+    el.innerHTML = `<b>${t(titleKey)}</b><span>${t('tip_' + reason)}</span>`
+    this.layer.appendChild(el) // replaced together with the ride HUD when the result screen opens
+  }
+
   /** No interstitial after the very first ride: let new players reach the build loop first. */
   private resultInterstitial() {
     if (this.s.rides > 1) platform.interstitial('after_result')
@@ -1032,7 +1081,9 @@ export class UI {
     if (tut === 0 && this.screen === 'dock' && !this.modal) target = document.getElementById('btn-go')
     else if (this.screen === 'dock' && !this.modal && this.newWorld) target = document.getElementById('btn-newworld')
     else if (tut === 0 && this.screen === 'board') target = document.getElementById('btn-start')
+    else if (this.screen === 'dock' && !this.modal && this.needsUpgrade()) target = document.getElementById('btn-upgradecall') ?? document.getElementById('btn-build')
     else if ((tut === 2 || tut === 3) && this.screen === 'dock' && !this.modal) target = document.getElementById('btn-build')
+    else if (this.pointSail && this.screen === 'build' && !this.modal) target = document.getElementById('btn-build-go')
     if (!target) { this.hand.style.display = 'none'; return }
     const r = target.getBoundingClientRect()
     if (!r.width) { this.hand.style.display = 'none'; return }

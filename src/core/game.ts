@@ -9,7 +9,7 @@ import { Features } from '../world/features'
 import { Environment } from '../render/sky'
 import { WORLDS, densify } from '../world/level'
 import {
-  ANIMALS, BLOCKS, BURN_DPS, DAMAGE_MIN_SPEED, CAGE_SLOTS, CANNON_COOLDOWN, CANNON_RANGE, FIREBALL_DAMAGE, FIREPROOF, GEYSER_DPS, HEAT_RESISTANT, ICE_MELT_DPS, DECK_BONUS, GOLD_BLOCK_BONUS, GOLD_BLOCK_MAX, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
+  ANIMALS, BLOCKS, BURN_DPS, FIRST_RIDE_DAMAGE, GIFT_STONE, WRECK_TIME, DAMAGE_MIN_SPEED, CAGE_SLOTS, CANNON_COOLDOWN, CANNON_RANGE, FIREBALL_DAMAGE, FIREPROOF, GEYSER_DPS, HEAT_RESISTANT, ICE_MELT_DPS, DECK_BONUS, GOLD_BLOCK_BONUS, GOLD_BLOCK_MAX, GOLD_PER_ANIMAL_CHECKPOINT, HARD_HIT_SPEED, MAX_DEBRIS, MIN_BLOCKS, SINK_TIME, STUCK_DIST, STUCK_TIME,
   WORLD_FACTOR, WORLD_UNLOCK_SECTION, magnetRange, sectionGold, type AnimalId, type BlockId,
 } from '../config/data'
 import { blockBudget, canUse, ensureInventoryCovers, migrateDims, owned, persist, plateDims, type SaveData } from './save'
@@ -48,6 +48,8 @@ export interface RideResult {
   /** Already banked by the ride before a "repair & continue" (only the rest is paid out). */
   paid?: { gold: number; coins: number; sections: number }
   committed?: boolean
+  /** The captain's stone gift came with this result (first wreck). */
+  gift?: number
 }
 
 interface Debris { body: RAPIER.RigidBody; mesh: THREE.Mesh; life: number; def: (typeof BLOCKS)[BlockId] }
@@ -108,6 +110,10 @@ export class Game {
   private debris: Debris[] = []
   private swimmers: Swimmer[] = []
   private acc = 0
+  /** Slow-motion wreck still playing before the result screen (s). */
+  private wreckT = 0
+  /** Current ride uses the fragile first-ride starter raft. */
+  private fragile = false
   private time = 0
   private last = performance.now()
   private camPos = new THREE.Vector3()
@@ -374,6 +380,9 @@ export class Game {
     this.obstacles.resetCoins()
     this.features.reset()
     this.startRideInternal(cloneBp(this.save.boat), animals, true)
+    // brand-new player: the starter raft breaks after ~20 s, so the wreck → build lesson comes early
+    this.fragile = this.save.rides === 0 && this.world === 1
+    if (this.fragile) this.ride!.boat.damageMult = FIRST_RIDE_DAMAGE
     const st = stats(this.save.boat)
     if (st.blocks >= 100 && meta.unlock(this.save, 'boat_100')) this.ui.toastAchievement('boat_100')
     telemetry.first('first_ride_start', { mode: this.endless ? 'endless' : 'adventure' })
@@ -542,6 +551,12 @@ export class Game {
       }
       if (steps === 5) this.acc = 0
       if (steps) this.updateRide(steps * FIXED_DT)
+    } else if (this.ride && this.ride.ended && this.wreckT > 0) {
+      // slow-motion wreck: debris keeps flying for a moment before the result screen
+      this.wreckT -= dt
+      this.acc += dt * 0.35
+      while (this.acc >= FIXED_DT) { this.fixedStep(); this.acc -= FIXED_DT }
+      this.syncBoatVisual()
     } else if (this.ride && this.ride.ended) {
       // keep visuals synced while the result screen is open
       this.syncBoatVisual()
@@ -1071,8 +1086,16 @@ export class Game {
       duration: Math.round(ride.time), steer_pct: st.ticks ? Math.round(st.steerTicks / st.ticks * 100) : 0,
       first_steer_s: st.firstSteer < 0 ? -1 : Math.round(st.firstSteer * 10) / 10,
       hits: st.hits, blocks_lost: ride.boat.blocks.length - ride.boat.aliveCount, boosts: st.boosts, pads: st.pads, slalom_gates: st.slalom,
-      coins: ride.coins, repaired: ride.repaired, ride_no: this.save.rides + 1,
+      coins: ride.coins, repaired: ride.repaired, ride_no: this.save.rides + 1, fragile: this.fragile,
     })
+    const wreck = reason === 'destroyed' || reason === 'sunk' || reason === 'stuck'
+    // first wreck before the player has ever built: the captain hands out stone for the first upgrade
+    if (wreck && !this.save.giftStone && this.save.tutorial < 4) {
+      this.save.giftStone = true
+      this.save.inventory.stone = (this.save.inventory.stone ?? 0) + GIFT_STONE
+      res.gift = GIFT_STONE
+      telemetry.send('gift_stone', { n: GIFT_STONE, reason })
+    }
     platform.message(reason === 'finish' ? 'level_completed' : 'level_failed', this.world)
     // bank everything right away: closing the game on the result screen must not lose the ride
     this.commitResult(res, ride.repaired)
@@ -1080,7 +1103,23 @@ export class Game {
       audio.music('victory')
       this.particles.emit(ride.visual.group.position.clone().add(new THREE.Vector3(0, 3, 0)), 80, [0xffd34d, 0xe5533d, 0x47b6e6, 0x6cc551, 0xff6fa8], { speed: 10, up: 7, size: 0.25, life: 2 })
     }
-    this.ui.show('result')
+    if (wreck) {
+      // a short, loud wreck moment that says why, then the result screen
+      const at = ride.visual.group.position.clone().add(new THREE.Vector3(0, 1, 0))
+      if (reason === 'destroyed') {
+        this.particles.emit(at, 70, [0xc98a4b, 0x8a5a2b, 0xe0a86a, 0xffffff], { speed: 9, up: 6, size: 0.3, life: 1.6 })
+        audio.play('break')
+      } else this.particles.emit(at, 30, [0xffffff, 0xbfefff], { speed: 5, up: 5, size: 0.3, life: 1.2 })
+      ride.shake = 0.8
+      vibrate(160, this.save.settings.vibration)
+      this.wreckT = WRECK_TIME
+      this.acc = 0
+      this.ui.showWreck(reason)
+      setTimeout(() => {
+        this.wreckT = 0
+        if (this.mode === 'result' && this.result === res) this.ui.show('result')
+      }, WRECK_TIME * 1000)
+    } else this.ui.show('result')
   }
 
   /** Leaving the result screen (progress is already banked when the ride ends). */

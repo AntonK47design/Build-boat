@@ -32,6 +32,8 @@ export interface SaveData {
   sessions?: number
   worldHintSeen?: number
   tutorial: number // 0..4 (4 = done)
+  /** Captain's stone gift after the first wreck was handed out (stone usable from then on). */
+  giftStone?: boolean
   rescued: number
   bestTime: Record<number, number>
   crateReadyAt: number
@@ -109,6 +111,7 @@ export function isUnlockMet(s: SaveData, u: UnlockReq) {
 
 /** Material is buyable / part can be unlocked. */
 export function isAvailable(s: SaveData, id: BlockId) {
+  if (id === 'stone' && s.giftStone) return true
   return isUnlockMet(s, BLOCKS[id].unlock)
 }
 
