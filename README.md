@@ -35,6 +35,7 @@ bundled locally) and `playgama-bridge-config.json` sit side by side.
 | World 2 Jungle | 10 sections with ramming crocodiles, logs swinging on lianas, whirlpools, waterfalls up to 6 m; unlocked at section 7 of world 1, switch worlds on the world map |
 | World 3 Glacier | Drifting ice floes (cannon breaks them), icicles dropping from ice arches with a warning ring, slippery ice ramps that launch the boat, waterfalls up to 6 m |
 | World 4 Volcano | Lava geysers (heat damage, set wood on fire), fireballs lobbed from the banks onto warning rings, sharp obsidian rocks (×1.5 impact damage), ice melts, burning blocks take damage over time |
+| Start menu | Split screen: Adventure | Endless (portrait: top/bottom). Tap a half: it grows to full screen and the ride starts. Small bar for Build, Passengers, Goals, free crate; world chip in the top bar |
 | Endless mode | 30 shuffled sections of the current world, current +3.5 % per section, scored by distance with a best per world |
 | Section set pieces | Every section has a name (shown at the checkpoint and in the HUD) and a bank landmark per world (stilt huts, temple ruins, igloos, obsidian spires); sections also get river islands (pick a lane), buoy slaloms (+3 gold per gate, +10 for a perfect run), bridges and canyon walls. A generator check guarantees a 6.2 m gap everywhere |
 | Retention (Bridge) | Daily rewards (7-day streak: gold, wood, foam + rocket, chick trio, special colour), daily + weekly tasks, 10 achievements – via Bridge `dailyRewards`, `tasks`, `achievements`, hidden where unsupported |

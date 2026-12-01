@@ -294,3 +294,35 @@ button.pulse { animation: pulse 1s ease-in-out infinite; }
 .topbar button.chip.upg { min-height: 36px; box-shadow: 0 3px 0 #0002; background: var(--yellow); }
 .blockbar button.locked { opacity: .8; background: #f0ebe0; }
 .blockbar button.locked .bic { filter: grayscale(.7); }
+
+/* ---------------------------------------------------- split start menu */
+.split { position: absolute; inset: 0; display: flex; pointer-events: none; }
+@media (orientation: portrait) { .split { flex-direction: column; } }
+#ui .split .half {
+  pointer-events: auto; flex: 1 1 50%; min-width: 0; min-height: 0; border-radius: 0; box-shadow: none; margin: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  color: #fff; text-shadow: 0 3px 0 #0005, 0 6px 18px #0004; padding: 70px 16px 110px;
+  transition: flex-grow .42s cubic-bezier(.6,0,.2,1), opacity .3s, background .2s;
+  -webkit-backdrop-filter: saturate(1.1); backdrop-filter: saturate(1.1);
+}
+#ui .split .half:active { transform: none; }
+.split .half.normal { background: linear-gradient(160deg, rgba(76,190,120,.42), rgba(33,120,160,.28)); }
+.split .half.endless { background: linear-gradient(200deg, rgba(139,92,214,.42), rgba(229,83,61,.28)); }
+.split .half:hover { filter: brightness(1.08); }
+.split .half + .half { border-left: 3px solid #ffffffaa; }
+@media (orientation: portrait) { .split .half + .half { border-left: 0; border-top: 3px solid #ffffffaa; } .split .half { padding: 60px 16px 40px; } .split .half.normal { padding-top: 120px; } .split .half.endless { padding-bottom: 120px; } .split .hi { width: 60px; height: 60px; } .split .hi .ic { width: 32px; height: 32px; } }
+.split .hi { width: 76px; height: 76px; border-radius: 50%; background: #ffffff33; display: flex; align-items: center; justify-content: center; border: 3px solid #ffffffcc; margin-bottom: 6px; }
+.split .hi .ic { width: 42px; height: 42px; }
+.split .ht { font-size: clamp(30px, 5vw, 54px); font-weight: 900; letter-spacing: .5px; }
+.split .hs { font-size: clamp(14px, 1.8vw, 19px); font-weight: 800; opacity: .95; }
+.split .tap { margin-top: 10px; font-size: 14px; font-weight: 900; background: #ffffffe6; color: var(--navy); text-shadow: none; padding: 6px 14px; border-radius: 999px; animation: tapPulse 1.4s ease-in-out infinite; }
+@keyframes tapPulse { 50% { transform: scale(1.07); } }
+.split.picking .half { flex-grow: 0.0001; opacity: 0; }
+.split.picking .half.grow { flex-grow: 1000; opacity: 1; }
+#ui > div.picking .title-logo, #ui > div.picking .topbar, #ui > div.picking .dockbar { opacity: 0; transition: opacity .25s; }
+.dockbar { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(14px + var(--safe-b)); display: flex; gap: 8px; background: #fffaf0e6; padding: 6px; border-radius: 22px; box-shadow: 0 6px 18px #0003; pointer-events: auto !important; }
+.dockbar button { flex-direction: column; gap: 1px; font-size: 12px; padding: 6px 10px; min-width: 70px; box-shadow: 0 3px 0 #d8ceb6; }
+.dockbar button .ic { width: 24px; height: 24px; }
+.dockbar button.ad span { max-width: 80px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar .worldchip { margin: 0; min-height: 36px; box-shadow: 0 3px 0 #0002; }
+.title-logo { pointer-events: none; }

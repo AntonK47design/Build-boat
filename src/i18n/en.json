@@ -252,5 +252,10 @@
   "best_m": "Best {m} m",
   "more": "More tools",
   "task_done": "Task complete",
-  "upgrades": "Upgrades"
+  "upgrades": "Upgrades",
+  "adventure": "Adventure",
+  "adventure_sub": "Rescue the animals!",
+  "endless_sub": "How far can you go?",
+  "tap_to_play": "Tap to play",
+  "ad_crate_short": "Free crate"
 }

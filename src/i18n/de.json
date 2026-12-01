@@ -252,5 +252,10 @@
   "best_m": "Rekord {m} m",
   "more": "Weitere Werkzeuge",
   "task_done": "Aufgabe erledigt",
-  "upgrades": "Upgrades"
+  "upgrades": "Upgrades",
+  "adventure": "Abenteuer",
+  "adventure_sub": "Rette die Tiere!",
+  "endless_sub": "Wie weit kommst du?",
+  "tap_to_play": "Tippen zum Spielen",
+  "ad_crate_short": "Gratis-Kiste"
 }

@@ -75,20 +75,33 @@ export class UI {
     const s = this.s
     let html = ''
     if (screen === 'dock') {
+      const w = this.game.world
+      const bestSec = s.bestSection[w] ?? 0
+      const bestM = s.endlessBest[w] ?? 0
       html = `
-        ${this.topbar()}
+        <div class="split" id="split">
+          <button class="half normal" data-a="pick" data-v="go" id="btn-go">
+            <span class="hi">${icon('flag')}</span>
+            <span class="ht">${t('adventure')}</span>
+            <span class="hs">${t('world_n', { n: w })} · ${t('world_' + w)}</span>
+            <span class="hs">${bestSec > 0 ? t('best', { s: t('progress', { n: bestSec }) }) : t('adventure_sub')}</span>
+            <span class="tap">${t('tap_to_play')}</span>
+          </button>
+          <button class="half endless" data-a="pick" data-v="endless" id="btn-endless">
+            <span class="hi">${icon('wave')}</span>
+            <span class="ht">${t('endless')}</span>
+            <span class="hs">${t('endless_sub')}</span>
+            <span class="hs">${bestM > 0 ? t('best_m', { m: fmt(bestM) }) : '&nbsp;'}</span>
+            <span class="tap">${t('tap_to_play')}</span>
+          </button>
+        </div>
+        ${this.topbar(`<button class="chip small worldchip" data-a="worlds" id="btn-worlds">${icon('map')} ${t('world_n', { n: w })}</button>`)}
         <div class="title-logo">${t('title')}</div>
-        <div class="dock">
-          <div class="row"><button class="chip worldchip" data-a="worlds" id="btn-worlds">${icon('map')} ${t('world_n', { n: this.game.world })} · ${t('world_' + this.game.world)}</button></div>
-          ${(s.bestSection[this.game.world] ?? 0) > 0 ? `<div class="best">${t('best', { s: t('progress', { n: s.bestSection[this.game.world] }) })}</div>` : ''}
-          <button class="primary big" data-a="go" id="btn-go">${icon('play')} ${t('go')}</button>
-          <div class="row">
-            <button data-a="endless" id="btn-endless">${icon('wave')}${t('endless')}</button>
-            <button data-a="build" id="btn-build">${icon('hammer')}${t('build')}</button>
-            <button data-a="passengers">${icon('paw')}${t('passengers')}</button>
-            ${meta.dailyOk || meta.tasksOk || meta.achOk ? `<button data-a="meta" id="btn-meta" class="badge-host">${icon('star')}${t('goals')}${meta.hasClaimable ? '<i class="badge"></i>' : ''}</button>` : ''}
-          </div>
-          ${platform.rewardedSupported ? `<div class="row"><button class="ad" data-a="crate" id="btn-crate">${icon('crate')}<span>${t('ad_crate')}</span></button></div>` : ''}
+        <div class="dockbar">
+          <button data-a="build" id="btn-build">${icon('hammer')}<span>${t('build')}</span></button>
+          <button data-a="passengers">${icon('paw')}<span>${t('passengers')}</span></button>
+          ${meta.dailyOk || meta.tasksOk || meta.achOk ? `<button data-a="meta" id="btn-meta" class="badge-host">${icon('star')}<span>${t('goals')}</span>${meta.hasClaimable ? '<i class="badge"></i>' : ''}</button>` : ''}
+          ${platform.rewardedSupported ? `<button class="ad" data-a="crate" id="btn-crate">${icon('crate')}<span>${t('ad_crate_short')}</span></button>` : ''}
         </div>`
     } else if (screen === 'build') {
       html = this.buildHtml()
@@ -143,7 +156,7 @@ export class UI {
     if (left > 0) {
       const m = Math.floor(left / 60000), sec = Math.floor((left % 60000) / 1000)
       sp.textContent = t('ad_wait', { t: `${m}:${String(sec).padStart(2, '0')}` })
-    } else sp.textContent = t('ad_crate')
+    } else sp.textContent = t('ad_crate_short')
   }
 
   // ---------------------------------------------------------------- build
@@ -644,6 +657,17 @@ export class UI {
         g.quickStart()
         break
       case 'passengers': g.openBoarding(); break
+      case 'pick': {
+        // chosen half grows to full screen, then the ride starts
+        const split = document.getElementById('split')
+        const chosen = document.querySelector(`.half[data-v="${v}"]`)
+        if (!split || !chosen || split.classList.contains('picking')) break
+        split.classList.add('picking')
+        chosen.classList.add('grow')
+        this.layer.classList.add('picking')
+        setTimeout(() => { this.layer.classList.remove('picking'); this.action(v!) }, 420)
+        break
+      }
       case 'endless': g.startEndless(); break
       case 'result-again': {
         g.finalizeResult()
