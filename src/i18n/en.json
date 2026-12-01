@@ -104,6 +104,7 @@
   "ad_cat": "Holds on longer (falls only from 45° tilt).",
   "arrival": "Arrival bonus {n}",
   "build_budget": "Blocks {n}/{max}",
+  "build_blocks": "Blocks: {n}",
   "float": "Float",
   "sinks": "Sinks!",
   "test": "Test",

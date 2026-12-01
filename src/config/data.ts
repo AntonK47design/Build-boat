@@ -131,16 +131,21 @@ export interface UpgradeDef {
   levels: number
   cost: (lvl: number) => number // cost to go from lvl -> lvl+1
 }
+/** The block-budget upgrade was removed (boats are only limited by gold and plate size); kept for refunds. */
+export const OLD_BUDGET_COST = (l: number) => Math.round(100 * Math.pow(1.6, l + 1))
 export const UPGRADES: UpgradeDef[] = [
   { id: 'shipyard', levels: 4, cost: (l) => [200, 600, 1500, 4000][l] },
-  { id: 'budget', levels: 10, cost: (l) => Math.round(100 * Math.pow(1.6, l + 1)) },
   { id: 'hull', levels: 5, cost: (l) => [250, 500, 1000, 2000, 4000][l] },
   { id: 'magnetRange', levels: 3, cost: (l) => [300, 900, 2500][l] },
   { id: 'chestLuck', levels: 3, cost: (l) => [500, 1500, 4000][l] },
 ]
 /** Build plate W x L x H per shipyard level (0..4). */
-/** The plate grows mostly in length and height; max width 7 fits every river gap. */
+/** Playtest feedback: bigger plates. Max width 8 still fits every river gap (MIN_GAP). */
 export const SHIPYARD_SIZES: [number, number, number][] = [
+  [7, 9, 4], [7, 10, 4], [8, 12, 5], [8, 14, 5], [8, 16, 6],
+]
+/** Plate sizes of save version 2 (used to re-centre boats on the bigger plates). */
+export const V2_SHIPYARD_SIZES: [number, number, number][] = [
   [5, 7, 3], [5, 8, 4], [6, 9, 4], [6, 11, 5], [7, 13, 6],
 ]
 /** Sizes before the width cap (used to migrate old saves). */
@@ -148,7 +153,9 @@ export const OLD_SHIPYARD_SIZES: [number, number, number][] = [
   [5, 7, 3], [6, 8, 4], [7, 9, 4], [8, 11, 5], [9, 13, 6],
 ]
 /** Every gap in the river is at least this wide (max boat width + margin). */
-export const MIN_GAP = 7.8
+export const MIN_GAP = 10
+/** All river widths in the level specs are scaled by this. */
+export const RIVER_WIDEN = 1.3
 
 // ------------------------------------------------- size vs. agility trade-off
 const REF_MASS = 95 // starter raft with two penguins
@@ -159,7 +166,6 @@ export const agility = (mass: number, rudders: number, motors: number) =>
 export const steadiness = (mass: number) => Math.min(1.25, Math.max(0.4, Math.sqrt(REF_MASS / Math.max(mass, 1))))
 /** Impact damage multiplier (heavy boats shrug off hits). */
 export const sturdiness = (mass: number) => Math.min(1, Math.max(0.65, Math.pow(REF_MASS / Math.max(mass, 1), 0.3)))
-export const budgetForLevel = (l: number) => (l >= 10 ? 120 : 40 + l * 8)
 export const hullMultiplier = (l: number) => 1 + 0.1 * l
 export const magnetRange = (l: number) => [6, 7.5, 9, 10][l]
 /** Chance of a rare find (hamster / part unlock) in a repeat chest. */

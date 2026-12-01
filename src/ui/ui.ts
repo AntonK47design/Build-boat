@@ -2,11 +2,11 @@ import { icon, blockIcon } from './icons'
 import { t, fmt, LANGUAGES, setLanguage, lang } from '../i18n'
 import type { Game } from '../core/game'
 import {
-  ANIMALS, ANIMAL_ORDER, BLOCKS, BLOCK_ORDER, BLOCK_DISPLAY, FIRST_SPECIAL_COLOR, CAPTAIN_CRATE_COOLDOWN_MS, COLORS, SHIPYARD_SIZES, UPGRADES, budgetForLevel, hullMultiplier, magnetRange, rareChance, agility,
+  ANIMALS, ANIMAL_ORDER, BLOCKS, BLOCK_ORDER, BLOCK_DISPLAY, FIRST_SPECIAL_COLOR, CAPTAIN_CRATE_COOLDOWN_MS, COLORS, SHIPYARD_SIZES, UPGRADES, hullMultiplier, magnetRange, rareChance, agility,
   type AnimalId, type BlockId,
 } from '../config/data'
-import { blockBudget, canUse, isAvailable, owned, persist, plateDims } from '../core/save'
-import { countByType, stats, TEMPLATES, cloneBp, typeOf, type BoatStats, type Blueprint } from '../build/blueprint'
+import { canUse, isAvailable, owned, persist, plateDims } from '../core/save'
+import { countByType, stats, TEMPLATES, cloneBp, centerOn, typeOf, type BoatStats, type Blueprint } from '../build/blueprint'
 import type { PlaceError } from '../build/editor'
 import { buyBlock, buyUpgrade, unlockPart, upgradeCost, blockPack, applyFind, type Find } from '../economy/economy'
 import { platform } from '../platform/bridge'
@@ -212,7 +212,7 @@ export class UI {
     const st = stats(ed.bp)
     const used = countByType(ed.bp)
     const budget = document.getElementById('budget')
-    if (budget) budget.textContent = t('build_budget', { n: st.blocks, max: blockBudget(this.s) })
+    if (budget) budget.textContent = t('build_blocks', { n: st.blocks })
     for (const id of BLOCK_ORDER) {
       const c = document.getElementById('cnt-' + id)
       if (!c) continue
@@ -590,7 +590,7 @@ export class UI {
       cards = UPGRADES.map((u) => {
         const lvl = s.upgrades[u.id]
         const cost = upgradeCost(s, u)
-        const val = u.id === 'shipyard' ? SHIPYARD_SIZES[lvl].join('×') : u.id === 'budget' ? budgetForLevel(lvl) : u.id === 'hull' ? Math.round((hullMultiplier(lvl) - 1) * 100) : u.id === 'chestLuck' ? Math.round(rareChance(lvl) * 100) : magnetRange(lvl)
+        const val = u.id === 'shipyard' ? SHIPYARD_SIZES[lvl].join('×') : u.id === 'hull' ? Math.round((hullMultiplier(lvl) - 1) * 100) : u.id === 'chestLuck' ? Math.round(rareChance(lvl) * 100) : magnetRange(lvl)
         return `<div class="card">${icon(u.id === 'shipyard' ? 'hammer' : u.id === 'budget' ? 'folder' : u.id === 'hull' ? 'heart' : u.id === 'chestLuck' ? 'chest' : 'star')}
           <h3>${t('u_' + u.id)}</h3><p>${t('ud_' + u.id, { v: val })}</p><div class="stats">${t('level', { n: `${lvl}/${u.levels}` })}</div>
           ${cost === null ? `<button disabled>${t('max')}</button>` : `<button class="primary" data-a="upgrade" data-v="${u.id}" ${s.gold < cost ? 'disabled' : ''}>${t('buy')} ${icon('coin')}${fmt(cost)}</button>`}</div>`
@@ -650,7 +650,6 @@ export class UI {
     const rules = this.game.editorRules()
     const [W, L, H] = rules.dims
     if (bp.blocks.some((b) => b[0] >= W || b[2] >= L || b[1] >= H)) return { cost: 0, reason: t('needs_shipyard') }
-    if (bp.blocks.length > rules.budget) return { cost: 0, reason: t('budget_full') }
     let cost = 0
     for (const [id, n] of Object.entries(countByType(bp))) {
       const bid = id as BlockId
@@ -664,7 +663,7 @@ export class UI {
 
   private templatesHtml() {
     const tpl = TEMPLATES.map((tp) => {
-      const q = this.designQuote(tp.make())
+      const q = this.designQuote(centerOn(tp.make(), this.game.editorRules().dims))
       return `<div class="slotrow"><span class="nm">${t('t_' + tp.id)}<span class="sub">${tp.make().blocks.length} ${t('tab_blocks')}</span></span>
         ${q.reason ? `<span class="lockmsg" style="color:var(--red);font-size:12px">${q.reason}</span>` : ''}
         <button class="primary" data-a="tpl" data-v="${tp.id}" ${q.reason ? 'disabled' : ''}>${q.cost > 0 ? `${icon('cart')} ${icon('coin')}${fmt(q.cost)}` : t('load_slot')}</button></div>`
@@ -826,7 +825,7 @@ export class UI {
       case 'templates': this.openModal('templates'); break
       case 'tpl': {
         const tp = TEMPLATES.find((x) => x.id === v)!
-        const bp = tp.make()
+        const bp = centerOn(tp.make(), g.editorRules().dims)
         if (this.designQuote(bp).reason || !g.editor) break
         telemetry.send('design_loaded', { id: tp.id, cost: this.designQuote(bp).cost })
         for (const [id, n] of Object.entries(countByType(bp))) {

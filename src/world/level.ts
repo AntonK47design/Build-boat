@@ -1,4 +1,4 @@
-import { MIN_GAP } from '../config/data'
+import { MIN_GAP, RIVER_WIDEN } from '../config/data'
 // Hand-built world layouts. Identical for every player.
 // Each section is assembled from the building blocks of the GDD
 // (curve, narrow, waterfall, rapids, obstacle alley).
@@ -532,6 +532,11 @@ function spaceMovers(sec: SectionSpec) {
 export function densify(spec: WorldSpec) {
   if ((spec as { _dense?: boolean })._dense) return
   ;(spec as { _dense?: boolean })._dense = true
+  // playtest feedback: the river felt cramped, widen every section and narrow
+  for (const sec of spec.sections) {
+    sec.width = Math.round(sec.width * RIVER_WIDEN * 10) / 10
+    for (const n of sec.narrows ?? []) n.width = Math.round(n.width * RIVER_WIDEN * 10) / 10
+  }
   applyFeatures(spec)
   let seed = 1234 + spec.id * 97
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 }

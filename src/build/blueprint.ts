@@ -70,6 +70,16 @@ export function deckCells(bp: Blueprint, dims: [number, number, number]): BlockE
 }
 
 /** Shift all blocks, e.g. when the build plate grows. */
+/** Copy of a design moved to the middle of a plate (templates are drawn at x = 0). */
+export function centerOn(bp: Blueprint, dims: [number, number, number]): Blueprint {
+  const out = cloneBp(bp)
+  if (!out.blocks.length) return out
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9
+  for (const b of out.blocks) { x0 = Math.min(x0, b[0]); x1 = Math.max(x1, b[0]); z0 = Math.min(z0, b[2]); z1 = Math.max(z1, b[2]) }
+  shift(out, Math.floor((dims[0] - (x1 - x0 + 1)) / 2) - x0, Math.floor((dims[1] - (z1 - z0 + 1)) / 2) - z0)
+  return out
+}
+
 export function shift(bp: Blueprint, dx: number, dz: number) {
   for (const b of bp.blocks) { b[0] += dx; b[2] += dz }
 }
