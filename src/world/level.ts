@@ -480,6 +480,41 @@ const BLOCKERS = new Set<ObstacleSpec['type']>(['rock', 'whirl', 'snag', 'ramp']
  * One problem at a time: moving obstacles keep 12 m from each other and
  * 6 m from static ones; extra ones (later in the list) are dropped.
  */
+/**
+ * Moving obstacles must leave a full gap next to them as well: in narrow
+ * stretches logs get shorter (or go), crocodiles and floes go if too big.
+ */
+function fitMovers(sec: SectionSpec) {
+  sec.obstacles = sec.obstacles.filter((o) => {
+    const w = widthAt(sec, o.at)
+    // movers swing bank to bank, so at the ends of the swing one side is fully open
+    const sweep = (half: number) => Math.min(0.95, Math.max(0, (w / 2 - half - 0.4) / (w / 2 - 1)))
+    if (o.type === 'log') {
+      const maxLen = w - MIN_GAP - 1.8
+      if (maxLen < 2) return false
+      o.len = Math.min(o.len, maxLen)
+      o.lat = 0
+      o.amp = Math.max(o.amp, sweep(o.len / 2 + 0.5))
+      return true
+    }
+    if (o.type === 'croc') {
+      if (w - 4.6 < MIN_GAP) return false
+      o.lat = 0
+      o.amp = Math.max(o.amp, Math.min(0.95, (w / 2 - 2.5) / (w / 2 - 1.5)))
+      return true
+    }
+    if (o.type === 'floe') {
+      const maxR = (w - MIN_GAP) / 2 - 0.2
+      if (maxR < 1) return false
+      o.r = Math.min(o.r, maxR)
+      o.lat = 0
+      o.amp = Math.max(o.amp, Math.min(0.95, (w / 2 - o.r - 0.4) / (w / 2 - 1.5)))
+      return true
+    }
+    return true
+  })
+}
+
 function spaceMovers(sec: SectionSpec) {
   const keep: ObstacleSpec[] = []
   for (const o of sec.obstacles) {
@@ -527,5 +562,6 @@ export function densify(spec: WorldSpec) {
     for (const o of sec.obstacles) if (o.type === 'log') o.speed *= 1.5
     ensurePassable(sec)
     spaceMovers(sec)
+    fitMovers(sec)
   })
 }

@@ -87,7 +87,7 @@ export class UI {
       const bestSec = s.bestSection[w] ?? 0
       const bestM = s.endlessBest[w] ?? 0
       html = `
-        <div class="split" id="split">
+        <div class="split ${this.newWorld ? 'has-banner' : ''}" id="split">
           <button class="half normal" data-a="pick" data-v="go" id="btn-go">
             <span class="hi">${icon('flag')}</span>
             <span class="ht">${t('adventure')}</span>
@@ -103,8 +103,10 @@ export class UI {
             <span class="tap">${t('tap_to_play')}</span>
           </button>
         </div>
-        ${this.topbar(`<button class="chip small worldchip" data-a="worlds" id="btn-worlds">${icon('map')} ${t('world_n', { n: w })}</button>`)}
-        <div class="title-logo">${t('title')}</div>
+        ${this.topbar(`<button class="chip small worldchip ${this.newWorld ? 'glow' : ''}" data-a="worlds" id="btn-worlds">${icon('map')} ${t('world_n', { n: w })}${this.newWorld ? '<i class="badge"></i>' : ''}</button>`)}
+        ${this.newWorld
+          ? `<button class="newworld" data-a="worlds" id="btn-newworld">${icon('map')}<span><b>${t('new_world_title', { n: this.newWorld })}</b><small>${t('world_' + this.newWorld)} · ${t('new_world_tap')}</small></span>${icon('right')}</button>`
+          : `<div class="title-logo">${t('title')}</div>`}
         <div class="dockbar">
           <button data-a="build" id="btn-build">${icon('hammer')}<span>${t('build')}</span></button>
           <button data-a="passengers">${icon('paw')}<span>${t('passengers')}</span></button>
@@ -448,6 +450,21 @@ export class UI {
 
   private toolsOpen = false
 
+  /** Highest world the player can enter but hasn't looked at on the map yet. */
+  get newWorld(): number {
+    let hi = 1
+    for (const w of WORLDS) if (this.game.isWorldOpen(w.id)) hi = Math.max(hi, w.id)
+    return hi > (this.s.worldHintSeen ?? 1) ? hi : 0
+  }
+
+  private ackNewWorld() {
+    const n = this.newWorld
+    if (!n) return
+    this.s.worldHintSeen = n
+    persist(this.s)
+    telemetry.send('new_world_seen', { world: n })
+  }
+
   private metaTab: 'daily' | 'tasks' | 'ach' | 'rank' = 'daily'
   private rankBoard: 'endless_distance' | 'animals_rescued' = 'endless_distance'
   private rankCache: { id: string; rows: { rank: number; name: string; score: number }[] } | null = null
@@ -716,7 +733,7 @@ export class UI {
         this.openModal('shop')
         break
       case 'animals': this.openModal('animals'); break
-      case 'worlds': this.openModal('worlds'); break
+      case 'worlds': this.ackNewWorld(); this.openModal('worlds'); break
       case 'meta': this.openModal('meta'); break
       case 'meta-tab': this.metaTab = v as 'daily'; this.rankCache = null; this.openModal('meta'); break
       case 'rank-board': this.rankBoard = v as 'endless_distance'; this.openModal('meta'); break
@@ -998,13 +1015,14 @@ export class UI {
     let target: Element | null = null
     const tut = this.s.tutorial
     if (tut === 0 && this.screen === 'dock' && !this.modal) target = document.getElementById('btn-go')
+    else if (this.screen === 'dock' && !this.modal && this.newWorld) target = document.getElementById('btn-newworld')
     else if (tut === 0 && this.screen === 'board') target = document.getElementById('btn-start')
     else if ((tut === 2 || tut === 3) && this.screen === 'dock' && !this.modal) target = document.getElementById('btn-build')
     if (!target) { this.hand.style.display = 'none'; return }
     const r = target.getBoundingClientRect()
     if (!r.width) { this.hand.style.display = 'none'; return }
     this.hand.style.display = 'block'
-    this.hand.style.left = `${r.left + r.width * 0.55}px`
+    this.hand.style.left = `${r.left + r.width * (target.id === 'btn-newworld' ? 0.88 : 0.55)}px`
     this.hand.style.top = `${r.top + r.height * 0.45}px`
   }
 

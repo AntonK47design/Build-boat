@@ -29,6 +29,7 @@ export interface SaveData {
   chestsOpened: Record<number, number>
   rides: number
   sessions?: number
+  worldHintSeen?: number
   tutorial: number // 0..4 (4 = done)
   rescued: number
   bestTime: Record<number, number>

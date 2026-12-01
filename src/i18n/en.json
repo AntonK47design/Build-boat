@@ -264,5 +264,7 @@
   "lb_empty": "No scores yet – be the first!",
   "lb_native": "Your scores are sent to the platform's leaderboard.",
   "tut_steer_desktop": "Hold A / D (or click left / right of the boat) to steer",
-  "sound": "Sound"
+  "sound": "Sound",
+  "new_world_title": "World {n} unlocked!",
+  "new_world_tap": "Tap to open the world map"
 }

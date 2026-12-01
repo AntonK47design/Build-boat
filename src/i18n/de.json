@@ -264,5 +264,7 @@
   "lb_empty": "Noch keine Einträge – sei der Erste!",
   "lb_native": "Deine Punkte gehen an die Rangliste der Plattform.",
   "tut_steer_desktop": "A / D halten (oder links / rechts neben das Boot klicken) zum Lenken",
-  "sound": "Ton"
+  "sound": "Ton",
+  "new_world_title": "Welt {n} freigeschaltet!",
+  "new_world_tap": "Tippen, um die Weltkarte zu öffnen"
 }
