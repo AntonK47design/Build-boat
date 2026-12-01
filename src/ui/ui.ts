@@ -410,7 +410,7 @@ export class UI {
         ${platform.rewardedSupported && r.canRepair ? `<button class="ad" data-a="ad-repair">${icon('ad')} ${t('ad_repair')}</button>` : ''}
         ${r.reason === 'finish'
           ? `<button class="primary" data-a="result-continue" id="btn-result">${t('continue')}</button>`
-          : `<button class="primary big" data-a="result-again" id="btn-again">${icon('play')} ${t('again')}</button><button data-a="result-continue" id="btn-result">${icon('anchor')} ${t('dock')}</button>`}
+          : `<button class="primary big" data-a="result-build" id="btn-upgrade">${icon('hammer')} ${t('upgrade_raft')}</button><button data-a="result-again" id="btn-again">${icon('play')} ${t('again')}</button><button data-a="result-continue" id="btn-result">${icon('anchor')} ${t('dock')}</button>`}
       </footer>
     </div></div>`
   }
@@ -718,9 +718,20 @@ export class UI {
         telemetry.send('result_action', { action: 'again', reason: g.result?.reason ?? '' })
         g.finalizeResult()
         if (s.tutorial === 1) this.setTutorial(2)
-        platform.interstitial('after_result')
+        this.resultInterstitial()
         g.clearRide()
         g.quickStart()
+        break
+      }
+      case 'result-build': {
+        // Wrecked → build a better raft: the core loop, one tap from the result screen.
+        telemetry.send('result_action', { action: 'build', reason: g.result?.reason ?? '' })
+        g.finalizeResult()
+        this.setTutorial(2)
+        this.setTutorial(3)
+        this.resultInterstitial()
+        g.enterDock()
+        g.enterBuild()
         break
       }
       case 'build':
@@ -901,7 +912,7 @@ export class UI {
         if (s.tutorial === 1) this.setTutorial(2)
         if (finished) g.goToHarbor()
         else {
-          platform.interstitial('after_result')
+          this.resultInterstitial()
           g.enterDock()
         }
         break
@@ -998,6 +1009,11 @@ export class UI {
       e.preventDefault()
       this.action('start-ride')
     }
+  }
+
+  /** No interstitial after the very first ride: let new players reach the build loop first. */
+  private resultInterstitial() {
+    if (this.s.rides > 1) platform.interstitial('after_result')
   }
 
   // ================================================================ tutorial
