@@ -44,30 +44,32 @@ export class Environment {
       puffs.push(g.toNonIndexed())
     }
     const cg = mergeSimple(puffs)
-    const n = 46
+    river.scatter(600 + river.spec.id, 1 / 20, (rr, s0, s1) => {
+      const s = s0 + rr() * (s1 - s0)
+      const p = river.point(s, (rr() - 0.5) * 220, 45 + rr() * 35)
+      this.cloudData.push({ p, s: 4 + rr() * 6, v: 0.6 + rr() * 1.2 })
+    })
+    const n = Math.max(1, this.cloudData.length)
     this.clouds = new THREE.InstancedMesh(cg, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x9aa4b0, flatShading: true, fog: false }), n)
-    for (let i = 0; i < n; i++) {
-      const s = river.sMin + r() * (river.sMax - river.sMin)
-      const sm = river.sample(s)
-      const lat = (r() - 0.5) * 220
-      const p = river.point(s, lat, 45 + r() * 35)
-      this.cloudData.push({ p, s: 4 + r() * 6, v: 0.6 + r() * 1.2 })
-      void sm
-    }
+    this.clouds.count = this.cloudData.length
     this.clouds.frustumCulled = false
     // mountains along both sides
     const mg = new THREE.ConeGeometry(1, 1, 6)
     mg.translate(0, 0.5, 0)
     const capG = new THREE.ConeGeometry(1, 1, 6)
     capG.translate(0, 0.5, 0)
-    const count = Math.floor((river.sMax - river.sMin + 200) / 22) * 2
+    const full = river.vMin <= river.sMin && river.vMax >= river.sMax
+    const m0 = full ? river.sMin - 100 : river.sMin - 100 + Math.floor((river.vMin - river.sMin) / 22) * 22
+    const m1 = full ? river.sMax + 100 : river.vMax + 100
+    const count = Math.floor((m1 - m0) / 22 + 2) * 2
     const mtn = new THREE.InstancedMesh(mg, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), count)
     const caps = new THREE.InstancedMesh(capG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), count)
     const tc = new THREE.Color()
     const q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3()
     let i = 0
-    for (let s = river.sMin - 100; s < river.sMax + 100 && i < count - 1; s += 22) {
+    for (let s = m0; s < m1 && i < count - 1; s += 22) {
       const sm = river.sample(s)
+      const r = rng(900 + river.spec.id * 31 + Math.round(s / 22) * 7919)
       for (const side of [-1, 1]) {
         const d = sm.w / 2 + 60 + r() * 40
         river.point(s, side * d, -2, p)
