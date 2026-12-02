@@ -390,3 +390,9 @@ button.pulse { animation: pulse 1s ease-in-out infinite; }
 }
 .worldhint::before { content: ''; position: absolute; top: -9px; left: 130px; border: 10px solid transparent; border-top: 0; border-bottom-color: var(--yellow); }
 .worldhint.hidden { display: none; }
+
+/* --------------------------------------------------------------- small windows (split view, small browser windows) */
+/* the whole UI layer scales down so buttons don't cover the game; normal phones/tablets keep full size */
+@media (max-width: 359px) { #ui { zoom: .85; } }
+@media (orientation: portrait) and (max-height: 560px) { #ui { zoom: .7; } .title-logo { display: none; } }
+@media (orientation: landscape) and (max-height: 340px) { #ui { zoom: .75; } }
