@@ -74,6 +74,8 @@ const KEY = 'raft_rescue_save'
 
 export async function loadSave(): Promise<SaveData> {
   const d = defaultSave()
+  // test link: ?newplayer starts as a brand-new player and overwrites the stored save
+  if (new URLSearchParams(location.search).has('newplayer')) { persist(d); return d }
   const raw = (await platform.load([KEY]))[KEY]
   if (!raw) return d
   try {

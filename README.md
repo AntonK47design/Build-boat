@@ -18,6 +18,7 @@ npm run preview    # serve dist/
 ```
 
 Add `?mockads` to the URL to simulate rewarded ads outside a platform.
+Add `?newplayer` to start as a brand-new player: the saved game is wiped every time the page loads with it (also on reload).
 
 `dist/` is the upload archive: `index.html`, `playgama-bridge.js` (loaded first,
 bundled locally) and `playgama-bridge-config.json` sit side by side.
