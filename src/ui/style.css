@@ -221,8 +221,8 @@ h4 { margin: 8px 0; }
 .toast.gold { background: var(--yellow); color: var(--navy); }
 .toast.mixed .line.gold { color: var(--yellow); }
 @keyframes toast { 0% { opacity: 0; transform: translateY(-10px) scale(.9); } 10% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
-.hand { position: fixed; z-index: 10; width: 56px; height: 56px; pointer-events: none; animation: tap 1s infinite; filter: drop-shadow(0 4px 6px #0005); }
-.hand .ic { width: 56px; height: 56px; }
+.hand { position: fixed; z-index: 10; width: calc(56px * var(--z, 1)); height: calc(56px * var(--z, 1)); pointer-events: none; animation: tap 1s infinite; filter: drop-shadow(0 4px 6px #0005); }
+.hand .ic { width: calc(56px * var(--z, 1)); height: calc(56px * var(--z, 1)); }
 @keyframes tap { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(-6px, -10px) scale(.94); } }
 .worldmap { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
 .worldmap .w { width: 86px; padding: 8px 4px; border-radius: 14px; background: #fff; border: 2px solid var(--line); text-align: center; font-size: 12px; font-weight: 800; }
@@ -393,9 +393,8 @@ button.pulse { animation: pulse 1s ease-in-out infinite; }
 .worldhint.hidden { display: none; }
 
 /* --------------------------------------------------------------- small windows (split view, small browser windows) */
-/* the whole UI layer scales down so buttons don't cover the game; normal phones/tablets keep full size */
-@media (max-width: 359px) { #ui { zoom: .85; } }
-@media (orientation: portrait) and (max-height: 560px) { #ui { zoom: .7; } .title-logo { display: none; } }
-@media (orientation: landscape) and (max-height: 430px) { #ui { zoom: .72; } .toasts { top: calc(70px + var(--safe-t)); } }
+/* the UI layer is scaled with the window in UI.fitToScreen(); small windows still drop the dock logo */
+@media (orientation: portrait) and (max-height: 560px) { .title-logo { display: none; } }
+@media (orientation: landscape) and (max-height: 430px) { .toasts { top: calc(70px + var(--safe-t)); } }
 .toast .line { display: inline-flex; align-items: center; gap: 4px; }
 .toast .line .ic { width: 16px; height: 16px; }

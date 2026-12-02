@@ -50,6 +50,8 @@ export class UI {
     this.hand.style.display = 'none'
     this.root.append(this.layer, this.modalLayer, this.toasts)
     document.body.append(this.hand)
+    this.fitToScreen()
+    window.addEventListener('resize', () => { this.fitToScreen(); this.updateHand() })
     this.root.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest('[data-a]') as HTMLElement | null
       if (!el || (el as HTMLButtonElement).disabled) return
@@ -70,6 +72,15 @@ export class UI {
   }
 
   private get s() { return this.game.save }
+
+  /** The UI layer scales with the window: designed for ~1000x650 landscape / ~400x740 portrait. */
+  private fitToScreen() {
+    const w = innerWidth, h = innerHeight
+    const fit = w > h ? Math.min(w / 1000, h / 650) : Math.min(w / 400, h / 740)
+    const z = Math.round(Math.max(0.62, Math.min(1.4, fit)) * 100) / 100
+    this.root.style.zoom = String(z)
+    document.documentElement.style.setProperty('--z', String(z))
+  }
 
   /** Just moved on to a new world after a harbor: point at the world changer. */
   worldHint() { return !!this.s.worldSwitchHint && this.s.worldSwitchHint === this.game.world }
