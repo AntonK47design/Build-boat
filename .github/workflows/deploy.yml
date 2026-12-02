@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [main, claude/ecstatic-heisenberg-phgha8]
+    branches: [main, claude/ecstatic-heisenberg-phgha8, claude/laughing-dijkstra-ew3wql]
   workflow_dispatch:
 
 permissions:

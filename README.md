@@ -4,7 +4,7 @@
 animal passengers safely to the harbor. Built from the Game Design Document
 (Phase 1 MVP + most of Phase 2: worlds 1–4, retention features, singleplayer).
 
-Play: https://antonk47design.github.io/Build-boat/ (deployed by `.github/workflows/deploy.yml` on every push)
+Play: https://antonk47design.github.io/Build-boat/ (deployed by `.github/workflows/deploy.yml` on every push to the branches listed there)
 
 Stack: Three.js · Rapier (WASM) · TypeScript · Vite · Playgama Bridge.
 
