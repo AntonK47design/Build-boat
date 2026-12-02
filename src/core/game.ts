@@ -1178,7 +1178,8 @@ export class Game {
     s.gold += Math.max(0, res.total - paid.gold)
     if (!continued) s.rides++
     s.rescued += res.rescued
-    if (res.rescued > 0) platform.submitScore('animals_rescued', res.rescued)
+    // board is "animals rescued (total)" with best-score mode: send the lifetime total
+    if (res.rescued > 0) platform.submitScore('animals_rescued', s.rescued)
     if (res.endless) {
       platform.submitScore('endless_distance', res.distance)
       if (res.distance > (s.endlessBest[this.world] ?? 0)) s.endlessBest[this.world] = res.distance
