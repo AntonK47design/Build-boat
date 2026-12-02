@@ -193,7 +193,7 @@ export class UI {
       <button data-a="locked" data-v="${id}" class="locked" title="${t('unlock')} ${t('b_' + id)}">
         <span class="cnt price">${icon('lock', 'ic xs')}${fmt(BLOCKS[id].unlockPrice)}</span>${blockIcon(BLOCKS[id].color, id)}<span>${t('b_' + id)}</span></button>`).join('')
     return `
-      ${this.topbar(`<div class="chip small" id="budget"></div><button class="chip small upg" data-a="shop" id="btn-shop">${icon('cart')} ${t('upgrades')}</button>`)}
+      ${this.topbar(`<div class="chip small" id="budget"></div>`)}
       <div class="buildinfo"><div class="float" id="float"></div><div class="bstats" id="bstats"></div></div>
       <div class="tools">
         <button class="round" data-a="undo" aria-label="${t('undo')}">${icon('undo')}</button>

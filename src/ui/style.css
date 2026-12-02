@@ -169,6 +169,10 @@ h4 { margin: 8px 0; }
   .buildgo { right: calc(104px + var(--safe-r)); bottom: calc(10px + var(--safe-b)); }
   .buildinfo { left: 50%; transform: translateX(-50%); top: calc(10px + var(--safe-t)); }
 }
+/* narrow landscape (phones, small tablets): float + stats get their own row under the top bar */
+@media (orientation: landscape) and (max-width: 1099px) {
+  .buildinfo { top: calc(64px + var(--safe-t)); left: calc(110px + var(--safe-l)); right: calc(110px + var(--safe-r)); transform: none; justify-content: center; }
+}
 
 /* --------------------------------------------------------------- ride */
 .progress { position: absolute; top: calc(10px + var(--safe-t)); left: 50%; transform: translateX(-50%); width: min(520px, 60vw); }
