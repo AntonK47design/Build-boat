@@ -1105,21 +1105,39 @@ export class UI {
   }
 
   // ================================================================ toasts
-  toast(msg: string, cls = '') {
+  private lastToast: HTMLElement | null = null
+  private lastToastAt = 0
+  private lastToastTimer = 0
+
+  /** Messages that arrive together (within 0.6 s) share one bubble, one line each. */
+  toast(msg: string, cls = '', html = false) {
+    const line = document.createElement('span')
+    line.className = 'line ' + cls
+    if (html) line.innerHTML = msg
+    else line.textContent = msg
+    const now = performance.now()
+    const last = this.lastToast
+    if (last && last.isConnected && now - this.lastToastAt < 600 && last.childElementCount < 4) {
+      last.append(line)
+      if (!last.classList.contains(cls || 'plain')) last.className = 'toast mixed'
+      last.style.animation = 'none'; void last.offsetWidth; last.style.animation = ''
+      clearTimeout(this.lastToastTimer)
+      this.lastToastTimer = window.setTimeout(() => last.remove(), 2300)
+      this.lastToastAt = now
+      return
+    }
     const el = document.createElement('div')
-    el.className = 'toast ' + cls
-    el.textContent = msg
+    el.className = 'toast ' + (cls || 'plain')
+    el.append(line)
     this.toasts.append(el)
-    setTimeout(() => el.remove(), 2300)
-    while (this.toasts.children.length > 3) this.toasts.firstElementChild!.remove()
+    this.lastToast = el
+    this.lastToastAt = now
+    this.lastToastTimer = window.setTimeout(() => el.remove(), 2300)
+    while (this.toasts.children.length > 2) this.toasts.firstElementChild!.remove()
   }
 
   toastGold(n: number) {
-    const el = document.createElement('div')
-    el.className = 'toast gold'
-    el.innerHTML = `${icon('coin')} +${fmt(n)}`
-    this.toasts.append(el)
-    setTimeout(() => el.remove(), 2300)
+    this.toast(`${icon('coin')} +${fmt(n)}`, 'gold', true)
   }
 }
 
