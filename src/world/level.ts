@@ -98,6 +98,8 @@ export interface WorldSpec {
   heat?: boolean
   dockLength: number
   harborLength: number
+  /** Endless river: no harbor pier or lighthouse at the far end. */
+  noHarbor?: boolean
   sections: SectionSpec[]
 }
 

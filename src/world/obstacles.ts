@@ -93,7 +93,7 @@ export class Obstacles {
 
   constructor(private river: River, phys: Physics, scene: THREE.Scene) {
     const spec = river.spec
-    const r = rng(5)
+    let r = rng(5)
     const rockMats = new Map<number, THREE.MeshLambertMaterial>()
     const rockMatFor = (w: WorldSpec) => {
       let m = rockMats.get(w.id)
@@ -129,6 +129,8 @@ export class Obstacles {
     })
     const rockGeo = new THREE.DodecahedronGeometry(1, 0)
     spec.sections.forEach((sec, k) => {
+      if (!river.sectionInView(k)) return
+      r = rng((5) + k * 7919) // per section, so a rebuilt stretch looks the same
       const theme = WORLDS[(sec.theme ?? spec.id) - 1] ?? spec
       const s0 = river.sectionStarts[k]
       for (const o of sec.obstacles) {
@@ -316,6 +318,7 @@ export class Obstacles {
     // foam rings around static rocks and snags
     const foamAt: { p: THREE.Vector3; r: number }[] = []
     spec.sections.forEach((sec, k) => {
+      if (!river.sectionInView(k)) return
       for (const o of sec.obstacles) {
         const s = river.sectionStarts[k] + o.at
         const sm = river.sample(s)

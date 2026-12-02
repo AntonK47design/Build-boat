@@ -69,12 +69,14 @@ export class Features {
 
   constructor(river: River, phys: Physics, scene: THREE.Scene) {
     const spec = river.spec
-    const r = rng(31 + spec.id)
+    let r = rng(31 + spec.id)
     const vc = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
     const fixed = phys.world.createRigidBody(RAPIER.RigidBodyDesc.fixed())
     const up = new THREE.Vector3(0, 1, 0)
     let gateGroup = 0
     spec.sections.forEach((sec, k) => {
+      if (!river.sectionInView(k)) return
+      r = rng((31 + spec.id) + k * 7919) // per section, so a rebuilt stretch looks the same
       const theme = WORLDS[(sec.theme ?? spec.id) - 1] ?? spec
       const tp = theme.palette
       const s0 = river.sectionStarts[k]

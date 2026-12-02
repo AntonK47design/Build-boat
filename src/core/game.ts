@@ -22,6 +22,12 @@ import type { UI } from '../ui/ui'
 import { meta } from '../meta/meta'
 import { telemetry } from '../meta/telemetry'
 
+/** Endless river: sections kept ahead of the boat, and how many are added at a time. */
+const ENDLESS_AHEAD = 5
+const ENDLESS_STEP = 6
+/** The current stops getting faster at this factor (reached after ~43 sections). */
+const ENDLESS_MAX_SPEEDUP = 2.5
+
 export type Mode = 'dock' | 'build' | 'board' | 'ride' | 'test' | 'result' | 'harbor'
 export type EndReason = 'finish' | 'sunk' | 'destroyed' | 'stuck' | 'quit'
 
@@ -160,8 +166,13 @@ export class Game {
   get world() { return this.river.spec.id }
   get wf() { return WORLD_FACTOR[this.world - 1] }
 
-  private buildWorld() {
-    this.phys = new Physics()
+  /** Rigid bodies of the river, obstacles and features (not the boat or debris). */
+  private worldBodies: number[] = []
+
+  private buildWorld(keepPhysics = false) {
+    if (!keepPhysics) this.phys = new Physics()
+    const before = new Set<number>()
+    this.phys.world.bodies.forEach((b) => { before.add(b.handle) })
     this.river.buildColliders(this.phys)
     const r = this.river.buildMeshes(this.stage.scene)
     this.waterMat = r.water
@@ -173,6 +184,22 @@ export class Game {
     const pal = this.river.spec.palette
     this.stage.scene.background = new THREE.Color(pal.sky)
     ;(this.stage.scene.fog as THREE.Fog).color.set(pal.fog)
+    this.worldBodies = []
+    this.phys.world.bodies.forEach((b) => { if (!before.has(b.handle)) this.worldBodies.push(b.handle) })
+  }
+
+  private disposeWorldMeshes() {
+    const dispose = (o: THREE.Object3D) => o.traverse((c) => {
+      const m = c as THREE.Mesh
+      m.geometry?.dispose()
+      const mat = m.material as THREE.Material | THREE.Material[] | undefined
+      if (Array.isArray(mat)) mat.forEach((x) => x.dispose()); else mat?.dispose()
+    })
+    this.stage.scene.remove(this.riverGroup, this.obstacles.group, this.features.group, this.env.group)
+    dispose(this.env.group)
+    dispose(this.riverGroup)
+    dispose(this.obstacles.group)
+    dispose(this.features.group)
   }
 
   /** Switch the river; only from the dock or harbor. */
@@ -184,8 +211,28 @@ export class Game {
     persist(this.save)
   }
 
-  /** Endless river: 30 shuffled sections of the current world, getting faster. */
+  /**
+   * Endless river: shuffled sections of all open worlds, getting faster. The river
+   * grows while you ride; only the stretch around the boat is built.
+   */
   endless = false
+  private endlessGen: { order: number[]; seed: number; next: number } | null = null
+
+  private endlessSections(n: number) {
+    const gen = this.endlessGen!
+    const rnd = () => { gen.seed = (gen.seed * 1664525 + 1013904223) >>> 0; return gen.seed / 4294967296 }
+    const out = []
+    for (let k = 0; k < n; k++) {
+      const i = gen.next++
+      const w = WORLDS[gen.order[Math.floor(i / 4) % gen.order.length] - 1]
+      const src = w.sections[i < 2 ? i : Math.floor(rnd() * w.sections.length)]
+      const c = structuredClone(src)
+      c.current *= Math.min(ENDLESS_MAX_SPEEDUP, 1 + 0.035 * i)
+      c.theme = w.id
+      out.push(c)
+    }
+    return out
+  }
 
   startEndless() {
     const base = WORLDS[this.world - 1]
@@ -193,18 +240,9 @@ export class Game {
     const open = WORLDS.map((w) => w.id).filter((id) => this.isWorldOpen(id))
     const order = [...open.slice(open.indexOf(this.world)), ...open.slice(0, open.indexOf(this.world))]
     for (const id of order) densify(WORLDS[id - 1])
-    let seed = (Date.now() & 0xffffff) >>> 0
-    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 }
-    const sections = []
-    for (let i = 0; i < 30; i++) {
-      const w = WORLDS[order[Math.floor(i / 4) % order.length] - 1]
-      const src = w.sections[i < 2 ? i : Math.floor(rnd() * w.sections.length)]
-      const c = structuredClone(src)
-      c.current *= 1 + 0.035 * i
-      c.theme = w.id
-      sections.push(c)
-    }
-    const spec = { ...base, sections, _dense: true } as typeof base
+    this.endlessGen = { order, seed: (Date.now() & 0xffffff) >>> 0, next: 0 }
+    const sections = this.endlessSections(ENDLESS_AHEAD + ENDLESS_STEP)
+    const spec = { ...base, sections, noHarbor: true, _dense: true } as typeof base
     this.loadRiver(spec)
     this.endless = true
     platform.track('endless_start', { world: this.world })
@@ -227,6 +265,36 @@ export class Game {
     this.phys.world.free()
     this.river = new River(spec)
     this.buildWorld()
+  }
+
+  /**
+   * Endless ride: add sections ahead and rebuild only the stretch from the boat's
+   * section on. River coordinates of the existing part stay the same, so the boat
+   * (and its physics) keeps going untouched.
+   */
+  private extendEndless() {
+    const ride = this.ride
+    if (!ride || !this.endlessGen) return
+    const spec = this.river.spec
+    spec.sections.push(...this.endlessSections(ENDLESS_STEP))
+    const starts = this.river.sectionStarts
+    const from = Math.max(0, Math.min(ride.section, starts.length) - 1)
+    const s0 = Math.min(starts[from], ride.checkpointS - 2, ride.boat.s) - 60
+    // take the river's colliders out of the physics world, keep boat and debris
+    for (const h of this.worldBodies) {
+      const b = this.phys.world.getRigidBody(h)
+      if (!b) continue
+      for (let i = 0; i < b.numColliders(); i++) this.phys.untag(b.collider(i))
+      this.phys.world.removeRigidBody(b)
+    }
+    this.worldBodies = []
+    const taken = this.obstacles.coins.filter((c) => c.taken).map((c) => c.home)
+    this.disposeWorldMeshes()
+    this.river = new River(spec, { s0, s1: Infinity })
+    this.buildWorld(true)
+    // coins already collected in the rebuilt stretch stay collected
+    for (const c of this.obstacles.coins) if (taken.some((h) => h.distanceToSquared(c.home) < 0.01)) c.taken = true
+    platform.track('endless_extend', { world: this.world, sections: spec.sections.length })
   }
 
   /** A world opens once section 7 (or the harbor) of the previous one is reached. */
@@ -819,6 +887,8 @@ export class Game {
     this.updateCannons(dt)
     this.updateShieldBubble(dt)
     this.updateHeat(dt)
+    // endless river: keep enough sections ahead of the boat
+    if (this.endless && ride.section >= this.river.sectionStarts.length - ENDLESS_AHEAD) this.extendEndless()
     // checkpoints
     const starts = this.river.sectionStarts
     while (ride.section < starts.length && boat.s >= starts[ride.section]) {
@@ -1150,7 +1220,8 @@ export class Game {
     s.gold += Math.max(0, res.total - paid.gold)
     if (!continued) s.rides++
     s.rescued += res.rescued
-    if (res.rescued > 0) platform.submitScore('animals_rescued', res.rescued)
+    // board is "animals rescued (total)" with best-score mode: send the lifetime total
+    if (res.rescued > 0) platform.submitScore('animals_rescued', s.rescued)
     if (res.endless) {
       platform.submitScore('endless_distance', res.distance)
       if (res.distance > (s.endlessBest[this.world] ?? 0)) s.endlessBest[this.world] = res.distance
