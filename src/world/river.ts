@@ -27,8 +27,11 @@ export class River {
   /** River stretches split by an island (no pull to the middle there). */
   readonly islands: { s0: number; s1: number; s: number; len: number; width: number }[] = []
   readonly whirlpools: { s: number; lat: number; r: number; x: number; z: number; y: number }[] = []
+  /** Stretch that gets meshes, colliders and obstacles (endless rivers build only around the boat). */
+  readonly vMin: number
+  readonly vMax: number
 
-  constructor(public spec: WorldSpec) {
+  constructor(public spec: WorldSpec, view?: { s0: number; s1: number }) {
     densify(spec)
     this.sMin = -spec.dockLength
     let acc = 0
@@ -39,6 +42,8 @@ export class River {
     this.harborStart = acc
     this.finishS = acc + 10
     this.sMax = acc + spec.harborLength
+    this.vMin = Math.max(this.sMin, view?.s0 ?? this.sMin)
+    this.vMax = Math.min(this.sMax, view?.s1 ?? this.sMax)
     const n = Math.round(this.sMax - this.sMin) + 1
     // raw per-metre targets
     const wT: number[] = []
@@ -111,6 +116,31 @@ export class River {
     })
   }
 
+  /** Does section k overlap the built stretch? */
+  sectionInView(k: number) {
+    const s0 = this.sectionStarts[k], s1 = s0 + this.spec.sections[k].length
+    return s1 >= this.vMin && s0 <= this.vMax
+  }
+
+  /**
+   * Random scatter that stays put when the built stretch moves: the river is cut
+   * into fixed 40 m bins, each with its own seed; only bins in view are visited.
+   */
+  scatter(seed: number, perMetre: number, fn: (r: () => number, s0: number, s1: number) => void) {
+    const BIN = 40
+    const b0 = Math.floor((this.vMin - this.sMin) / BIN), b1 = Math.ceil((this.vMax - this.sMin) / BIN)
+    let carry = 0
+    for (let b = b0; b < b1; b++) {
+      const r = rng(seed * 7919 + b * 104729)
+      const s0 = this.sMin + b * BIN
+      const s1 = Math.min(s0 + BIN, this.sMax)
+      carry += (s1 - s0) * perMetre
+      const n = Math.floor(carry + r() * 0.999)
+      carry = 0
+      for (let i = 0; i < n; i++) fn(r, s0, s1)
+    }
+  }
+
   sectionAt(s: number): number {
     for (let k = this.sectionStarts.length - 1; k >= 0; k--) if (s >= this.sectionStarts[k]) return k
     return -1
@@ -168,7 +198,7 @@ export class River {
     const seg = 4
     const q = new THREE.Quaternion()
     const up = new THREE.Vector3(0, 1, 0)
-    for (let s = this.sMin + seg / 2; s < this.sMax; s += seg) {
+    for (let s = this.sMin + seg / 2 + Math.floor((this.vMin - this.sMin) / seg) * seg; s < this.vMax; s += seg) {
       const sm = this.sample(s)
       q.setFromAxisAngle(up, -sm.th)
       const rot = { x: q.x, y: q.y, z: q.z, w: q.w }
@@ -222,7 +252,7 @@ export class River {
     const pal = this.spec.palette
     const water = makeWaterMaterial(pal.water, pal.deep)
     // water strips, split at waterfalls
-    const breaks = [this.sMin, ...this.waterfalls.map((w) => w.s), this.sMax]
+    const breaks = [this.vMin, ...this.waterfalls.map((w) => w.s).filter((s) => s > this.vMin && s < this.vMax), this.vMax]
     for (let b = 0; b < breaks.length - 1; b++) {
       const g = this.waterStrip(breaks[b], breaks[b + 1] - (b < breaks.length - 2 ? 0.5 : 0))
       const m = new THREE.Mesh(g, water)
@@ -231,6 +261,7 @@ export class River {
     }
     const falls = makeFallMaterial()
     for (const wf of this.waterfalls) {
+      if (wf.s < this.vMin || wf.s > this.vMax) continue
       const sm = this.sample(wf.s - 0.5)
       const top = sm.lvl
       const bottom = top - wf.drop
@@ -296,7 +327,7 @@ export class River {
 
   private terrain(side: -1 | 1) {
     const pal = this.spec.palette
-    const r = rng(side > 0 ? 11 : 23)
+    const hash = (a: number, b: number) => { const x = Math.sin(a * 127.1 + b * 311.7 + side * 74.7) * 43758.5453; return x - Math.floor(x) }
     const offs = (w: number) => [0, w / 2 - 2, w / 2 + 0.4, w / 2 + 2, w / 2 + 5, w / 2 + 12, w / 2 + 24, w / 2 + 45]
     const hts = [-4, -3.4, -0.15, 0.9, 1.8, 3.6, 7, 12]
     const pos: number[] = [], col: number[] = [], idx: number[] = []
@@ -306,7 +337,9 @@ export class River {
     let rows = 0
     const K = 8
     const noise: number[][] = []
-    for (let s = this.sMin - 20; s <= this.sMax + 20; s += step) {
+    const t0 = this.vMin <= this.sMin ? this.sMin - 20 : this.sMin + Math.floor((this.vMin - this.sMin) / step) * step
+    const t1 = this.vMax >= this.sMax ? this.sMax + 20 : this.vMax
+    for (let s = t0; s <= t1; s += step) {
       const sm = this.sample(s)
       const o = offs(sm.w)
       const nrow: number[] = []
@@ -316,7 +349,7 @@ export class River {
       cHigh.copy(cGrass).multiplyScalar(0.78)
       for (let c = 0; c < K; c++) {
         const lat = side * o[c]
-        const n = c >= 4 ? (r() - 0.5) * (c - 3) * 1.4 : 0
+        const n = c >= 4 ? (hash(Math.round(s / step), c) - 0.5) * (c - 3) * 1.4 : 0
         nrow.push(n)
         const h = sm.lvl + hts[c] + n
         pos.push(sm.x + Math.cos(sm.th) * lat, h, sm.z + Math.sin(sm.th) * lat)
@@ -345,24 +378,23 @@ export class River {
 
   /** Glowing lava pools on the banks (no collision). */
   private lavaPools() {
-    const r = rng(77)
-    const n = 60
     const g = new THREE.CircleGeometry(1, 10)
     g.rotateX(-Math.PI / 2)
-    const m = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: 0xff6a1a }), n)
-    const mat = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3()
-    for (let i = 0; i < n; i++) {
-      let s = this.sMin + r() * (this.sMax - this.sMin)
-      for (let k = 0; k < 20 && !this.themeAt(s).heat; k++) s = this.sMin + r() * (this.sMax - this.sMin)
+    const mats: THREE.Matrix4[] = []
+    const q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3()
+    this.scatter(77, 0.09, (r, s0, s1) => {
+      const s = s0 + r() * (s1 - s0)
+      const side = r() < 0.5 ? -1 : 1, rd = r(), k = 0.8 + r() * 1.8, kk = 1 + r()
+      if (!this.themeAt(s).heat) return
       const sm = this.sample(s)
-      const side = r() < 0.5 ? -1 : 1
-      const d = sm.w / 2 + 6 + r() * 6
+      const d = sm.w / 2 + 6 + rd * 6
       this.point(s, side * d, 1.8 + (d - sm.w / 2 - 5) / 7 * 1.8 + 0.12, p)
-      const k = 0.8 + r() * 1.8
-      sc.set(k * (1 + r()), 1, k)
-      mat.compose(p, q, sc)
-      m.setMatrixAt(i, mat)
-    }
+      sc.set(k * kk, 1, k)
+      mats.push(new THREE.Matrix4().compose(p, q, sc))
+    })
+    const m = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: 0xff6a1a }), Math.max(1, mats.length))
+    mats.forEach((x, i) => m.setMatrixAt(i, x))
+    m.count = mats.length
     m.frustumCulled = false
     return m
   }
@@ -377,46 +409,49 @@ export class River {
 
   /** Bushes and flowers / crystals along the banks. */
   private vegetation() {
-    const r = rng(1234 + this.spec.id)
     const g = new THREE.Group()
     const bushG = new THREE.IcosahedronGeometry(0.8, 0)
     bushG.scale(1, 0.7, 1)
-    const nB = Math.floor((this.sMax - this.sMin) / 2.2)
-    const bushes = new THREE.InstancedMesh(bushG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), nB)
     const flowerG = this.spec.id === 3 || this.spec.id === 4 ? new THREE.OctahedronGeometry(0.35, 0) : new THREE.SphereGeometry(0.16, 6, 4)
-    const nF = nB * 2
-    const flowers = new THREE.InstancedMesh(flowerG, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: this.spec.id === 4 ? 0x552200 : 0x000000 }), nF)
     const FLOWERS: Record<number, number[]> = { 1: [0xff6fa8, 0xffd34d, 0xffffff, 0x8b5cd6], 2: [0xe5533d, 0xff9a3c, 0xffd34d], 3: [0xbfe9ff, 0xffffff, 0x9fd8ff], 4: [0xff7a1a, 0xffb02e, 0xff4a1a] }
-    let lastS = 0
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color()
-    const place = (dMin: number, dMax: number) => {
-      const s = this.sMin + r() * (this.sMax - this.sMin)
-      lastS = s
+    const bushM: THREE.Matrix4[] = [], bushC: THREE.Color[] = [], flM: THREE.Matrix4[] = [], flC: THREE.Color[] = []
+    const q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
+    const place = (r: () => number, s0: number, s1: number, dMin: number, dMax: number) => {
+      const s = s0 + r() * (s1 - s0)
       const sm = this.sample(s)
       const side = r() < 0.5 ? -1 : 1
       const d = dMin + r() * (dMax - dMin)
       this.point(s, side * (sm.w / 2 + d), this.bankHeight(d), p)
-      return p
+      return s
     }
-    for (let i = 0; i < nB; i++) {
-      place(1.6, 16)
+    this.scatter(1234 + this.spec.id, 1 / 2.2, (r, s0, s1) => {
+      const s = place(r, s0, s1, 1.6, 16)
       const k = 0.6 + r() * 0.9
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6)
+      q.setFromAxisAngle(up, r() * 6)
       sc.set(k, k * (0.7 + r() * 0.5), k)
-      bushes.setMatrixAt(i, m.compose(p, q, sc))
-      bushes.setColorAt(i, this.palColor(lastS, 'tree', c).offsetHSL((r() - 0.5) * 0.05, 0.05, 0.05 + r() * 0.12))
-    }
-    for (let i = 0; i < nF; i++) {
-      place(1.2, 9)
+      bushM.push(new THREE.Matrix4().compose(p, q, sc))
+      bushC.push(this.palColor(s, 'tree').offsetHSL((r() - 0.5) * 0.05, 0.05, 0.05 + r() * 0.12))
+    })
+    this.scatter(4321 + this.spec.id, 2 / 2.2, (r, s0, s1) => {
+      const s = place(r, s0, s1, 1.2, 9)
       p.y += 0.12
       sc.setScalar(0.7 + r() * 0.8)
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6)
-      flowers.setMatrixAt(i, m.compose(p, q, sc))
-      const fc = FLOWERS[this.themeAt(lastS).id] ?? [0xffffff]
-      flowers.setColorAt(i, c.set(fc[Math.floor(r() * fc.length)]))
+      q.setFromAxisAngle(up, r() * 6)
+      flM.push(new THREE.Matrix4().compose(p, q, sc))
+      const fc = FLOWERS[this.themeAt(s).id] ?? [0xffffff]
+      flC.push(new THREE.Color(fc[Math.floor(r() * fc.length)]))
+    })
+    const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, ms: THREE.Matrix4[], cs: THREE.Color[]) => {
+      const m = new THREE.InstancedMesh(geo, mat, Math.max(1, ms.length))
+      ms.forEach((x, i) => { m.setMatrixAt(i, x); m.setColorAt(i, cs[i]) })
+      m.count = ms.length
+      m.frustumCulled = false
+      return m
     }
-    bushes.frustumCulled = flowers.frustumCulled = false
-    g.add(bushes, flowers)
+    g.add(
+      inst(bushG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), bushM, bushC),
+      inst(flowerG, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: this.spec.id === 4 ? 0x552200 : 0x000000 }), flM, flC),
+    )
     return g
   }
 
@@ -430,7 +465,6 @@ export class River {
   }
 
   private treesOfStyle(style: string, filter: boolean) {
-    const r = rng(99 + style.length)
     const jungle = style === 'jungle'
     const trunkG = new THREE.CylinderGeometry(0.25, 0.35, jungle ? 4 : 1.6, 6)
     trunkG.translate(0, jungle ? 2 : 0.8, 0)
@@ -440,43 +474,42 @@ export class River {
     if (jungle) crownG.scale(1.7, 0.75, 1.7)
     crownG.translate(0, jungle ? 4.6 : pine ? 3.1 : 2.6, 0)
     const rockG = new THREE.DodecahedronGeometry(1, 0)
-    const count = Math.floor((this.sMax - this.sMin) / (jungle ? 3 : 4.5))
-    const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({ color: 0x8a5a33, flatShading: true }), count)
-    const crowns = new THREE.InstancedMesh(crownG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), count)
-    const rocks = new THREE.InstancedMesh(rockG, new THREE.MeshLambertMaterial({ color: 0xb8b0a4, flatShading: true }), count)
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3()
-    const tmp = new THREE.Color()
-    for (let i = 0; i < count; i++) {
-      let s = this.sMin + r() * (this.sMax - this.sMin)
-      if (filter) {
-        let tries = 0
-        while ((this.themeAt(s).trees ?? 'round') !== style && tries++ < 30) s = this.sMin + r() * (this.sMax - this.sMin)
-        if (tries >= 30) { trunks.setMatrixAt(i, m.makeScale(0, 0, 0)); crowns.setMatrixAt(i, m); rocks.setMatrixAt(i, m); continue }
+    const treeM: THREE.Matrix4[] = [], crownC: THREE.Color[] = [], rockM: THREE.Matrix4[] = []
+    const q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
+    this.scatter(99 + style.length, 1 / (jungle ? 3 : 4.5), (r, s0, s1) => {
+      const s = s0 + r() * (s1 - s0)
+      const side = r() < 0.5 ? -1 : 1, rd = r(), k = 0.7 + r() * 0.8, k2 = 0.8 + r() * 0.5, yaw = r() * 6.28
+      const hue = (r() - 0.5) * 0.06, lum = (r() - 0.5) * 0.12
+      const sr = s0 + r() * (s1 - s0), sideR = r() < 0.5 ? -1 : 1, dr = r(), kr = 0.4 + r() * 0.7
+      q.setFromAxisAngle(up, yaw)
+      if (!filter || (this.themeAt(s).trees ?? 'round') === style) {
+        const sm = this.sample(s)
+        const d = sm.w / 2 + 5 + rd * 26
+        const h = sm.lvl + (d - sm.w / 2 < 12 ? 1.8 + (d - sm.w / 2 - 5) / 7 * 1.8 : 3.6 + (d - sm.w / 2 - 12) / 12 * 3.4)
+        this.point(s, side * d, 0, p)
+        p.y = h - 0.2
+        sc.set(k, k * k2, k)
+        treeM.push(new THREE.Matrix4().compose(p, q, sc))
+        crownC.push(this.palColor(s, 'tree').offsetHSL(hue, 0, lum))
       }
-      const sm = this.sample(s)
-      const side = r() < 0.5 ? -1 : 1
-      const d = sm.w / 2 + 5 + r() * 26
-      const h = sm.lvl + (d - sm.w / 2 < 12 ? 1.8 + (d - sm.w / 2 - 5) / 7 * 1.8 : 3.6 + (d - sm.w / 2 - 12) / 12 * 3.4)
-      this.point(s, side * d, 0, p)
-      p.y = h - 0.2
-      const k = 0.7 + r() * 0.8
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6.28)
-      sc.set(k, k * (0.8 + r() * 0.5), k)
-      m.compose(p, q, sc)
-      trunks.setMatrixAt(i, m)
-      crowns.setMatrixAt(i, m)
-      crowns.setColorAt(i, this.palColor(s, 'tree', tmp).offsetHSL((r() - 0.5) * 0.06, 0, (r() - 0.5) * 0.12))
       // decorative rocks closer to the water
-      const s2 = this.sMin + r() * (this.sMax - this.sMin)
-      const sm2 = this.sample(s2)
-      const side2 = r() < 0.5 ? -1 : 1
-      this.point(s2, side2 * (sm2.w / 2 + 1.5 + r() * 3), 0.3, p)
-      const k2 = 0.4 + r() * 0.7
-      sc.set(k2 * 1.3, k2, k2)
-      m.compose(p, q, sc)
-      rocks.setMatrixAt(i, m)
+      if (!filter || (this.themeAt(sr).trees ?? 'round') === style) {
+        const sm2 = this.sample(sr)
+        this.point(sr, sideR * (sm2.w / 2 + 1.5 + dr * 3), 0.3, p)
+        sc.set(kr * 1.3, kr, kr)
+        rockM.push(new THREE.Matrix4().compose(p, q, sc))
+      }
+    })
+    const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, ms: THREE.Matrix4[], cs?: THREE.Color[]) => {
+      const m = new THREE.InstancedMesh(geo, mat, Math.max(1, ms.length))
+      ms.forEach((x, i) => { m.setMatrixAt(i, x); if (cs) m.setColorAt(i, cs[i]) })
+      m.count = ms.length
+      m.frustumCulled = false
+      return m
     }
-    trunks.frustumCulled = crowns.frustumCulled = rocks.frustumCulled = false
+    const trunks = inst(trunkG, new THREE.MeshLambertMaterial({ color: 0x8a5a33, flatShading: true }), treeM)
+    const crowns = inst(crownG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), treeM, crownC)
+    const rocks = inst(rockG, new THREE.MeshLambertMaterial({ color: 0xb8b0a4, flatShading: true }), rockM)
     crowns.castShadow = true
     const g = new THREE.Group()
     g.add(trunks, crowns, rocks)
@@ -487,6 +520,7 @@ export class River {
     const g = new THREE.Group()
     const post = new THREE.CylinderGeometry(0.22, 0.28, 5, 8)
     for (let k = 0; k < this.sectionStarts.length; k++) {
+      if (!this.sectionInView(k)) continue
       const s = this.sectionStarts[k] + 0.01
       const sm = this.sample(s)
       const parts: THREE.BufferGeometry[] = []
@@ -518,7 +552,9 @@ export class River {
     const parts: THREE.BufferGeometry[] = []
     const ds = this.dockS
     const sm = this.sample(ds)
-    for (let i = -3; i <= 3; i++) {
+    const dock = ds - 12 >= this.vMin
+    const harbor = this.harborStart + 30 <= this.vMax + 0.001 && !this.spec.noHarbor
+    for (let i = -3; i <= 3 && dock; i++) {
       const b = new THREE.BoxGeometry(3, 0.25, 1.8)
       b.rotateY(-sm.th)
       const p = this.point(ds + i * 2, -(sm.w / 2 - 4), 0.7)
@@ -534,14 +570,15 @@ export class River {
     // harbor pier and lighthouse
     const hs = this.harborStart + 22
     const hm = this.sample(hs)
-    for (let i = -4; i <= 4; i++) {
+    for (let i = -4; i <= 4 && harbor; i++) {
       const b = new THREE.BoxGeometry(4, 0.3, 1.9)
       b.rotateY(-hm.th)
       const p = this.point(hs + i * 2, 6, 0.6)
       b.translate(p.x, p.y, p.z)
       parts.push(b)
     }
-    g.add(new THREE.Mesh(mergeGeometries(parts), wood))
+    if (parts.length) g.add(new THREE.Mesh(mergeGeometries(parts), wood))
+    if (harbor) {
     const tower = new THREE.CylinderGeometry(1.1, 1.6, 9, 10)
     const lh = new THREE.Mesh(tower, new THREE.MeshLambertMaterial({ color: 0xffffff }))
     lh.position.copy(this.point(this.harborStart + 8, hm.w / 2 + 3, 5.5))
@@ -554,6 +591,7 @@ export class River {
       stripe.position.copy(lh.position).add(new THREE.Vector3(0, -3 + i * 2.6, 0))
       g.add(stripe)
     }
+    }
     // dock hut
     const hut = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 4), new THREE.MeshLambertMaterial({ color: 0xf4f1e6, flatShading: true }))
     hut.position.copy(this.point(ds - 6, -(sm.w / 2 + 5), 3.3))
@@ -561,7 +599,7 @@ export class River {
     const roof = new THREE.Mesh(new THREE.ConeGeometry(3.4, 2, 4), new THREE.MeshLambertMaterial({ color: 0x2f7fd8, flatShading: true }))
     roof.position.copy(hut.position).add(new THREE.Vector3(0, 2.5, 0))
     roof.rotation.y = -sm.th + Math.PI / 4
-    g.add(hut, roof)
+    if (dock) g.add(hut, roof)
     return g
   }
 }
