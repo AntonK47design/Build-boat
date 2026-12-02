@@ -71,6 +71,9 @@ export class UI {
 
   private get s() { return this.game.save }
 
+  /** Just moved on to a new world after a harbor: point at the world changer. */
+  worldHint() { return !!this.s.worldSwitchHint && this.s.worldSwitchHint === this.game.world }
+
   /** Has ridden (and wrecked) but never finished the build tutorial: Build comes first on the dock. */
   needsUpgrade() { return this.s.rides > 0 && this.s.tutorial < 4 && !(this.s.harborReached.length > 0) }
 
@@ -109,7 +112,8 @@ export class UI {
             <span class="tap">${t('tap_to_play')}</span>
           </button>
         </div>
-        ${this.topbar(`<button class="chip small worldchip ${this.newWorld ? 'glow' : ''}" data-a="worlds" id="btn-worlds">${icon('map')} ${t('world_n', { n: w })}${this.newWorld ? '<i class="badge"></i>' : ''}</button>`)}
+        ${this.worldHint() ? `<div class="worldhint" id="worldhint">${t('world_switched', { n: w, name: t('world_' + w) })}</div>` : ''}
+        ${this.topbar(`<button class="chip small worldchip ${this.newWorld || this.worldHint() ? 'glow' : ''}" data-a="worlds" id="btn-worlds">${icon('map')} ${t('world_n', { n: w })}${this.newWorld ? '<i class="badge"></i>' : ''}</button>`)}
         ${this.needsUpgrade()
           ? `<button class="newworld upgradecall" data-a="build" id="btn-upgradecall">${icon('hammer')}<span><b>${t('upgrade_call')}</b><small>${t('upgrade_call_sub')}</small></span>${icon('right')}</button>`
           : this.newWorld
@@ -459,8 +463,10 @@ export class UI {
       <footer>
         ${!f ? `<button class="yellow big" data-a="open-chest">${icon('chest')} ${t('harbor_chest')}</button>` : ''}
         ${f && !this.harborBonus && platform.rewardedSupported ? `<button class="ad" data-a="ad-chest">${icon('ad')} ${t('ad_chest')}</button>` : ''}
-        ${f && nextOpen ? `<button class="primary" data-a="harbor-next" data-v="${next}">${icon('play')} ${t('world_go', { n: next })}</button>` : ''}
-        ${f ? `<button class="${nextOpen ? '' : 'primary'}" data-a="harbor-continue">${nextOpen ? t('quit_ride') : t('continue')}</button>` : ''}
+        ${f && nextOpen && this.game.clearedWorld
+          ? `<button class="primary" data-a="harbor-continue">${icon('play')} ${t('world_go', { n: next })}</button>`
+          : `${f && nextOpen ? `<button class="primary" data-a="harbor-next" data-v="${next}">${icon('play')} ${t('world_go', { n: next })}</button>` : ''}
+        ${f ? `<button class="${nextOpen ? '' : 'primary'}" data-a="harbor-continue">${nextOpen ? t('quit_ride') : t('continue')}</button>` : ''}`}
       </footer>
     </div></div>`
   }
@@ -770,7 +776,11 @@ export class UI {
         this.openModal('shop')
         break
       case 'animals': this.openModal('animals'); break
-      case 'worlds': this.ackNewWorld(); this.openModal('worlds'); break
+      case 'worlds':
+        this.ackNewWorld()
+        if (s.worldSwitchHint) { s.worldSwitchHint = 0; persist(s) }
+        this.openModal('worlds')
+        break
       case 'meta': this.openModal('meta'); break
       case 'meta-tab': this.metaTab = v as 'daily'; this.rankCache = null; this.openModal('meta'); break
       case 'rank-board': this.rankBoard = v as 'endless_distance'; this.openModal('meta'); break
@@ -1076,9 +1086,11 @@ export class UI {
 
   /** Pointing hand for tutorial steps 0 and 2. */
   private updateHand() {
+    document.getElementById('worldhint')?.classList.toggle('hidden', !!this.modal)
     let target: Element | null = null
     const tut = this.s.tutorial
     if (tut === 0 && this.screen === 'dock' && !this.modal) target = document.getElementById('btn-go')
+    else if (this.screen === 'dock' && !this.modal && this.worldHint()) target = document.getElementById('btn-worlds')
     else if (this.screen === 'dock' && !this.modal && this.newWorld) target = document.getElementById('btn-newworld')
     else if (tut === 0 && this.screen === 'board') target = document.getElementById('btn-start')
     else if (this.screen === 'dock' && !this.modal && this.needsUpgrade()) target = document.getElementById('btn-upgradecall') ?? document.getElementById('btn-build')

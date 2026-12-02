@@ -34,6 +34,8 @@ export interface SaveData {
   tutorial: number // 0..4 (4 = done)
   /** Captain's stone gift after the first wreck was handed out (stone usable from then on). */
   giftStone?: boolean
+  /** Auto-switched into this world after its predecessor's harbor: dock points at the world changer. */
+  worldSwitchHint?: number
   rescued: number
   bestTime: Record<number, number>
   crateReadyAt: number

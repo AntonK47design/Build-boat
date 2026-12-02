@@ -114,6 +114,8 @@ export class Game {
   private wreckT = 0
   /** Current ride uses the fragile first-ride starter raft. */
   private fragile = false
+  /** World whose harbor was just reached for the first time: leaving the harbor moves on to the next world. */
+  clearedWorld = 0
   private time = 0
   private last = performance.now()
   private camPos = new THREE.Vector3()
@@ -374,6 +376,7 @@ export class Game {
   startRide() {
     this.clampPassengers()
     this.save.lastPassengers = { ...this.passengers }
+    this.save.worldSwitchHint = 0 // seen on the dock once
     if (this.dockVisual) this.dockVisual.group.visible = false
     const animals = this.passengerList()
     this.mode = 'ride'
@@ -1162,6 +1165,7 @@ export class Game {
     const firstHarbor = !res.endless && res.reason === 'finish' && !s.harborReached.includes(this.world)
     if (res.reason === 'finish' && !res.endless) {
       if (firstHarbor) {
+        this.clearedWorld = this.world
         s.harborReached.push(this.world)
         platform.track('world_unlocked', { world: this.world + 1 })
       }
@@ -1243,7 +1247,17 @@ export class Game {
   leaveHarbor(nextWorld?: number) {
     if (this.chest) this.chest.visible = false
     platform.interstitial('world_change')
-    if (nextWorld && this.isWorldOpen(nextWorld)) this.setWorld(nextWorld)
+    // first time through a world: carry on into the next one and point at the world changer
+    const auto = this.clearedWorld && this.isWorldOpen(this.clearedWorld + 1) ? this.clearedWorld + 1 : 0
+    this.clearedWorld = 0
+    const target = nextWorld ?? auto
+    if (target && this.isWorldOpen(target)) this.setWorld(target)
+    if (auto && target === auto) {
+      this.save.worldSwitchHint = auto
+      this.save.worldHintSeen = Math.max(this.save.worldHintSeen ?? 1, auto)
+      persist(this.save)
+      telemetry.send('world_auto_switch', { world: auto })
+    }
     this.enterDock()
   }
 
