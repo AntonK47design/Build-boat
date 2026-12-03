@@ -72,6 +72,12 @@ class Platform {
     }
   }
 
+  /** Loading progress for the platform's loading screen (0..100). */
+  loadingProgress(percent: number) {
+    if (!this.ready) return
+    try { B().setGameLoadingProgress(Math.max(0, Math.min(100, Math.round(percent)))) } catch { /* older SDK */ }
+  }
+
   gameReady() {
     if (this.ready) B().platform.sendMessage('game_ready')
   }

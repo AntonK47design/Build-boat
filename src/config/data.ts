@@ -172,7 +172,7 @@ export const magnetRange = (l: number) => [6, 7.5, 9, 10][l]
 export const rareChance = (l: number) => 0.06 + 0.06 * l
 
 // --------------------------------------------------------------- Physics
-export const DAMAGE_MIN_SPEED = 3
+export const DAMAGE_MIN_SPEED = 3.4 // faster current: grazes stay harmless
 export const DAMAGE_FACTOR = 8
 export const SPLASH_MIN_SPEED = 5
 export const SPLASH_FACTOR = 5
@@ -186,5 +186,5 @@ export const FIRST_RIDE_DAMAGE = 2.5
 /** Stone blocks the captain hands out after the first wreck (makes the first upgrade count). */
 export const GIFT_STONE = 10
 /** Seconds of slow-motion wreck before the result screen. */
-export const WRECK_TIME = 1.8
+export const WRECK_TIME = 1.3
 export const MAX_DEBRIS = 30

@@ -43,10 +43,11 @@ bundled locally) and `playgama-bridge-config.json` sit side by side.
 | World 1 | 10 hand-built sections (rocks, drifting logs, snags, rapids, 4 waterfalls, narrows, curves), checkpoint gates, coin trails, harbor with chest |
 | Passengers | Penguin, Cat, Frog (jumps back aboard once per ride), Turtle (heavy, rarely falls), Chick trio, Golden hamster (rare chest find, doubles coins); seats are safe, deck animals give ×1.5 gold and fall off at 35°/45° tilt or hard hits, then paddle to shore |
 | Economy | Gold sources and prices from the GDD, unlocks by section/harbor, shop (blocks, parts, upgrades: shipyard, block budget, hull, magnet range, chest luck) |
-| Monetization | Interstitial after result and on world change; rewarded: Gold ×2, Repair & continue, Captain's crate (5 min cooldown), chest bonus – hidden when unsupported |
+| Monetization | Interstitial only when returning to the dock from the result screen (from the 3rd ride; never on 'Ride again' / 'Upgrade raft') and on world change; how often is left to the Bridge (minimum delay), no game-side timer; rewarded: Gold ×2, Repair & continue, Captain's crate (5 min cooldown), chest bonus – hidden when unsupported |
 | Bridge | Loaded first, `initialize()` before engine, `platform.language`, storage only via Bridge (one key, read once), audio/pause events, `game_ready` once the dock is playable, analytics events from the GDD |
 | UI | HTML/CSS overlay, own icon set, portrait + landscape, touch/mouse/keyboard, 44 px touch targets, English (German strings kept in `src/i18n/de.json`, disabled), settings (music, effects, vibration, graphics low/medium/high/auto) |
 | Tutorial | 4 steps: hand on "Set sail", steering arrows, shop → buy 5 wood, place 3 blocks |
+| Start & pace | Bridge initializes before anything of the game loads or shows; then save, engine chunks, physics, meta and audio load in parallel and the progress goes to `bridge.setGameLoadingProgress`. Brand-new players skip the start menu and go straight into the first ride. World 1 has a stranded penguin on a rock right after the dock: pass close by and it hops aboard (+15 gold). River current ×2.55 (was ×2.2), steering +14 %, damage threshold 3.4 m/s |
 | World progression | Reaching a world's harbor for the first time: the harbor's button becomes "Sail to world N", which switches to the next world; the dock then shows a bubble under the world chip ("Welcome to World N… switch worlds here anytime"), the chip glows and the hand points at it until the world map is opened or a ride starts. Replays of a cleared world keep the old harbor buttons |
 | First-ride onboarding | The very first ride (world 1) uses a fragile starter raft (×2.5 impact damage) so it breaks after ~20 s instead of ~50 s. Wrecks play a 1.8 s slow-motion moment with a banner that says why and what to do (tip per reason). The first wreck before the build tutorial gives the captain's gift: 10 stone blocks, usable right away. Result screen leads with "Upgrade raft" → build mode with stone selected, "+HP" pops per block, hand on "Set sail" when done. Until the player has built, the dock shows a "Your raft broke!" callout and Build glows. No interstitial after the first ride |
 
@@ -61,6 +62,7 @@ Every event carries `t` (seconds since `game_ready`), `sess` (session number), `
 | `menu_pick` | start menu choice: adventure / endless |
 | `first_ride_start`, `first_steer` | first ride of the session, first steering input (`after_s`) |
 | `run_start` / `run_end` | GDD fields + duration, steer_pct, first_steer_s, hits, blocks_lost, boosts, pads, slalom_gates, coins, distance, ride_no, fragile (first-ride starter raft) |
+| `stranded_rescued` | penguin picked up in the first seconds of a world 1 ride; `t` |
 | `world_auto_switch` | moved on to the next world after its predecessor's first harbor; `world` |
 | `gift_stone` | captain's stone gift handed out on the first wreck; `n`, `reason` |
 | `result_action` | result screen button: build / again / dock / harbor; `reason` |

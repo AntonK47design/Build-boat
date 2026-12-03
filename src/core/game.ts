@@ -120,6 +120,8 @@ export class Game {
   private wreckT = 0
   /** Current ride uses the fragile first-ride starter raft. */
   private fragile = false
+  /** World 1: a stranded penguin a few seconds after the dock, an instant first win. */
+  private stranded: { group: THREE.Group; animal: THREE.Object3D; s: number; state: 'wait' | 'fly' | 'done'; t: number; from: THREE.Vector3 } | null = null
   /** World whose harbor was just reached for the first time: leaving the harbor moves on to the next world. */
   clearedWorld = 0
   private time = 0
@@ -454,6 +456,7 @@ export class Game {
     // brand-new player: the starter raft breaks after ~20 s, so the wreck → build lesson comes early
     this.fragile = this.save.rides === 0 && this.world === 1
     if (this.fragile) this.ride!.boat.damageMult = FIRST_RIDE_DAMAGE
+    if (!this.endless && this.world === 1) this.spawnStranded()
     const st = stats(this.save.boat)
     if (st.blocks >= 100 && meta.unlock(this.save, 'boat_100')) this.ui.toastAchievement('boat_100')
     telemetry.first('first_ride_start', { mode: this.endless ? 'endless' : 'adventure' })
@@ -505,6 +508,7 @@ export class Game {
 
   clearRide() {
     this.dot.clear()
+    if (this.stranded) { this.stranded.group.removeFromParent(); this.stranded = null }
     if (!this.ride) return
     this.ride.boat.dispose()
     this.stage.scene.remove(this.ride.visual.group)
@@ -936,6 +940,7 @@ export class Game {
         }
       } else g.missed = true
     }
+    this.updateStranded(dt)
     // coins & magnet
     this.collectCoins(dt)
     // end conditions
@@ -1258,6 +1263,56 @@ export class Game {
     if (res.reason === 'finish' && res.rescued >= 8) un('harbor_8_animals')
     for (const id of got) this.ui.toastAchievement(id)
     persist(s)
+  }
+
+  private spawnStranded() {
+    const s = 8, lat = 3.2
+    const group = new THREE.Group()
+    const rock = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1, 0.7, 7), new THREE.MeshLambertMaterial({ color: 0x9aa3ad, flatShading: true }))
+    rock.position.y = 0.05
+    group.add(rock)
+    const animal = makeAnimal('penguin')
+    animal.position.y = 0.75
+    group.add(animal)
+    group.position.copy(this.river.point(s, lat, 0))
+    this.stage.scene.add(group)
+    this.stranded = { group, animal, s, state: 'wait', t: 0, from: new THREE.Vector3() }
+  }
+
+  /** Pass close to the stranded penguin: it hops aboard, +gold. Missing it costs nothing. */
+  private updateStranded(dt: number) {
+    const st = this.stranded, ride = this.ride
+    if (!st || !ride || st.state === 'done') return
+    const boatPos = ride.visual.group.position
+    if (st.state === 'wait') {
+      st.animal.position.y = 0.75 + Math.abs(Math.sin(this.time * 6)) * 0.25 // hops and waves
+      st.animal.rotation.y = Math.sin(this.time * 3) * 0.5
+      const at = st.group.localToWorld(st.animal.position.clone())
+      if (at.distanceTo(boatPos) < 3.5) {
+        st.state = 'fly'
+        st.t = 0
+        st.from.copy(at)
+        st.group.attach(st.animal)
+        this.stage.scene.attach(st.animal)
+        const gold = 15 * this.wf
+        ride.goldAnimals += gold
+        audio.play('checkpoint')
+        this.particles.emit(at.clone().add(new THREE.Vector3(0, 0.5, 0)), 24, [0xffd34d, 0xffffff, 0x47b6e6], { speed: 5, up: 4, size: 0.2, life: 0.9 })
+        this.ui.toast(this.ui.rescueText(gold), 'gold')
+        telemetry.send('stranded_rescued', { t: Math.round(ride.time * 10) / 10 })
+      } else {
+        // passed it (more than 6 m behind the raft along the river): no rescue this time
+        const ahead = at.clone().sub(boatPos).dot(this.river.tangent(ride.boat.s))
+        if (ahead < -6) st.state = 'done'
+      }
+      return
+    }
+    // fly: arc onto the raft, then vanish into the crew
+    st.t += dt / 0.55
+    const k = Math.min(1, st.t)
+    st.animal.position.lerpVectors(st.from, boatPos, k).add(new THREE.Vector3(0, Math.sin(k * Math.PI) * 2.2 + 0.6, 0))
+    st.animal.scale.setScalar(1 - k * 0.6)
+    if (k >= 1) { st.animal.removeFromParent(); st.state = 'done' }
   }
 
   /** Rewarded "Repair & continue": fresh boat at the last checkpoint. */

@@ -240,6 +240,7 @@ h4 { margin: 8px 0; }
 .seg-ctl button { min-width: 64px; font-size: 14px; padding: 6px 8px; }
 .testhud { position: absolute; top: calc(70px + var(--safe-t)); left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; }
 
+#loader[hidden] { display: none; }
 #loader { position: fixed; inset: 0; z-index: 20; background: linear-gradient(#9fdcf5, #3fc1d9); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; transition: opacity .4s; }
 #loader .logo { font: 900 clamp(36px, 9vw, 72px) ui-rounded, "Nunito", system-ui, sans-serif; color: #fff; text-shadow: 0 5px 0 #1d3557, 0 10px 30px #0004; }
 #loader .bar { width: min(320px, 70vw); height: 18px; border-radius: 9px; background: #ffffff66; overflow: hidden; border: 3px solid #fff; }
@@ -307,7 +308,7 @@ button.pulse { animation: pulse 1s ease-in-out infinite; }
   pointer-events: auto; flex: 1 1 50%; min-width: 0; min-height: 0; border-radius: 0; box-shadow: none; margin: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
   color: #fff; text-shadow: 0 3px 0 #0005, 0 6px 18px #0004; padding: 70px 16px 110px;
-  transition: flex-grow .42s cubic-bezier(.6,0,.2,1), opacity .3s, background .2s;
+  transition: flex-grow .26s cubic-bezier(.6,0,.2,1), opacity .2s, background .2s;
   -webkit-backdrop-filter: saturate(1.1); backdrop-filter: saturate(1.1);
 }
 #ui .split .half:active { transform: none; }

@@ -82,6 +82,14 @@ export class UI {
     document.documentElement.style.setProperty('--z', String(z))
   }
 
+  /** Brand-new player: skip the start menu and go straight into the first ride. */
+  autoStartFirstRide() {
+    if (this.s.rides > 0 || this.s.tutorial > 0 || this.screen !== 'dock' || this.modal) return
+    telemetry.send('menu_pick', { choice: 'auto_first_ride' })
+    this.setTutorial(1)
+    this.game.quickStart()
+  }
+
   /** Just moved on to a new world after a harbor: point at the world changer. */
   worldHint() { return !!this.s.worldSwitchHint && this.s.worldSwitchHint === this.game.world }
 
@@ -426,6 +434,7 @@ export class UI {
 
   sectionReachedText(_n: number) { return t('new_record') }
   sectionNameText(world: number, n: number) { return `${t('section', { n })}: ${t(`sec_${world}_${n}`)}` }
+  rescueText(gold: number) { return `${t('rescued_penguin')} +${fmt(gold)}` }
   slalomPerfectText(n: number) { return `${t('slalom_perfect')} +${n}` }
 
   // ---------------------------------------------------------------- result
@@ -755,7 +764,7 @@ export class UI {
         split.classList.add('picking')
         chosen.classList.add('grow')
         this.layer.classList.add('picking')
-        setTimeout(() => { this.layer.classList.remove('picking'); this.action(v!) }, 420)
+        setTimeout(() => { this.layer.classList.remove('picking'); this.action(v!) }, 260)
         break
       }
       case 'endless': g.startEndless(); break
@@ -763,7 +772,6 @@ export class UI {
         telemetry.send('result_action', { action: 'again', reason: g.result?.reason ?? '' })
         g.finalizeResult()
         if (s.tutorial === 1) this.setTutorial(2)
-        this.resultInterstitial()
         g.clearRide()
         g.quickStart()
         break
@@ -772,7 +780,6 @@ export class UI {
         // Wrecked → build a better raft: the core loop, one tap from the result screen.
         telemetry.send('result_action', { action: 'build', reason: g.result?.reason ?? '' })
         g.finalizeResult()
-        this.resultInterstitial()
         g.enterDock()
         this.enterUpgradeBuild()
         break
@@ -1081,9 +1088,13 @@ export class UI {
     this.layer.appendChild(el) // replaced together with the ride HUD when the result screen opens
   }
 
-  /** No interstitial after the very first ride: let new players reach the build loop first. */
+  /**
+   * Interstitial only when the player goes back to the dock (a real pause), never in the
+   * core loop (ride again / upgrade raft) and not before the third ride. How often is up to
+   * the Bridge (minimum delay between interstitials), the game keeps no timer of its own.
+   */
   private resultInterstitial() {
-    if (this.s.rides > 1) platform.interstitial('after_result')
+    if (this.s.rides > 2) platform.interstitial('after_result')
   }
 
   // ================================================================ tutorial

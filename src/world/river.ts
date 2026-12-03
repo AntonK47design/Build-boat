@@ -6,7 +6,7 @@ import { numberPlate, rng } from '../render/textures'
 
 const DOCK_WIDTH = 30
 /** Global pace of the river (1 = values in level.ts). */
-export const SPEED_SCALE = 2.2
+export const SPEED_SCALE = 2.55 // was 2.2: livelier rides
 const HARBOR_WIDTH = 40
 
 export interface RiverSample { x: number; z: number; th: number; w: number; lvl: number; cur: number; rapid: number }

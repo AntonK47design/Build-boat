@@ -276,5 +276,6 @@
   "tut_place_stone": "Bau Stein an dein Floß: tippe auf eine Blockfläche ({n} übrig)",
   "upgrade_call": "Dein Floß ist kaputt!",
   "upgrade_call_sub": "Mach es stärker · tippen zum Bauen",
-  "world_switched": "Willkommen in Welt {n}: {name}! Hier kannst du jederzeit die Welt wechseln"
+  "world_switched": "Willkommen in Welt {n}: {name}! Hier kannst du jederzeit die Welt wechseln",
+  "rescued_penguin": "Pinguin gerettet!"
 }
