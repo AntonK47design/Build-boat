@@ -1268,11 +1268,26 @@ export class Game {
   private spawnStranded() {
     const s = 8, lat = 3.2
     const group = new THREE.Group()
-    const rock = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1, 0.7, 7), new THREE.MeshLambertMaterial({ color: 0x9aa3ad, flatShading: true }))
-    rock.position.y = 0.05
-    group.add(rock)
+    // a penguin in an orange life ring: clearly something to pick up, not an obstacle (no collider)
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.2, 8, 20), new THREE.MeshLambertMaterial({ color: 0xff6a2a, flatShading: true }))
+    ring.rotation.x = -Math.PI / 2
+    ring.position.y = 0.12
+    group.add(ring)
+    const stripes = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true })
+    for (let i = 0; i < 4; i++) {
+      const st = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.215, 8, 3, Math.PI / 9), stripes)
+      st.rotation.set(-Math.PI / 2, 0, i * Math.PI / 2)
+      st.position.y = 0.12
+      group.add(st)
+    }
+    // pulsing gold circle on the water, like a pickup
+    const glow = new THREE.Mesh(new THREE.RingGeometry(1.25, 1.5, 32), new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.8, depthWrite: false }))
+    glow.rotation.x = -Math.PI / 2
+    glow.position.y = 0.06
+    glow.userData.pickupGlow = true
+    group.add(glow)
     const animal = makeAnimal('penguin')
-    animal.position.y = 0.75
+    animal.position.y = 0.35
     group.add(animal)
     group.position.copy(this.river.point(s, lat, 0))
     this.stage.scene.add(group)
@@ -1285,12 +1300,19 @@ export class Game {
     if (!st || !ride || st.state === 'done') return
     const boatPos = ride.visual.group.position
     if (st.state === 'wait') {
-      st.animal.position.y = 0.75 + Math.abs(Math.sin(this.time * 6)) * 0.25 // hops and waves
+      st.animal.position.y = 0.35 + Math.abs(Math.sin(this.time * 5)) * 0.18 // bobs and waves
       st.animal.rotation.y = Math.sin(this.time * 3) * 0.5
+      st.group.position.y = this.river.point(st.s, 0, 0).y + Math.sin(this.time * 2.2) * 0.06 // floats on the water
+      for (const c of st.group.children) if (c.userData.pickupGlow) {
+        const k = (this.time * 1.4) % 1
+        c.scale.setScalar(0.8 + k * 0.6)
+        ;((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - k)
+      }
       const at = st.group.localToWorld(st.animal.position.clone())
       if (at.distanceTo(boatPos) < 3.5) {
         st.state = 'fly'
         st.t = 0
+        for (const c of st.group.children) if (c.userData.pickupGlow) c.visible = false
         st.from.copy(at)
         st.group.attach(st.animal)
         this.stage.scene.attach(st.animal)
