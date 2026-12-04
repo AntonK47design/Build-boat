@@ -133,6 +133,8 @@ export class Game {
   // input
   private keys = new Set<string>()
   private steerPointers = new Map<number, number>()
+  /** Drag steering: where each pointer's neutral point is (screen x). */
+  private steerAnchors = new Map<number, number>()
   boostQueued = false
   private testT = 0
   private chest: THREE.Group | null = null
@@ -1542,7 +1544,7 @@ export class Game {
       this.ui.onKey(e)
     })
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()))
-    window.addEventListener('blur', () => { this.keys.clear(); this.steerPointers.clear() })
+    window.addEventListener('blur', () => { this.keys.clear(); this.steerPointers.clear(); this.steerAnchors.clear() })
     canvas.addEventListener('contextmenu', (e) => e.preventDefault())
 
     const ptrs = new Map<number, { x: number; y: number; sx: number; sy: number; t: number; button: number }>()
@@ -1561,14 +1563,9 @@ export class Game {
         this.editor.hover(ndc(e.clientX, e.clientY), this.stage.camera)
       }
       if (this.mode === 'ride') {
-        let dir: number
-        if (e.pointerType === 'mouse' && this.ride) {
-          const sp = this.ride.visual.group.position.clone().project(this.stage.camera)
-          const bx = (sp.x + 1) / 2 * window.innerWidth
-          dir = e.clientX < bx ? -1 : 1
-        } else dir = e.clientX < window.innerWidth / 2 ? -1 : 1
-        this.steerPointers.set(e.pointerId, dir)
-        this.ui.tutorialSteered()
+        // drag steering: press anywhere, drag left/right; the further, the harder it steers
+        this.steerAnchors.set(e.pointerId, e.clientX)
+        this.steerPointers.set(e.pointerId, 0)
       }
       dragging = false
     })
@@ -1581,6 +1578,17 @@ export class Game {
       const dx = e.clientX - p.x, dy = e.clientY - p.y
       p.x = e.clientX
       p.y = e.clientY
+      if (this.mode === 'ride' && this.steerAnchors.has(e.pointerId)) {
+        const range = Math.max(40, Math.min(window.innerWidth, window.innerHeight) * 0.12) // full lock after this many px
+        let anchor = this.steerAnchors.get(e.pointerId)!
+        const off = e.clientX - anchor
+        // dragged past full lock: the neutral point follows, so turning back reacts at once
+        if (Math.abs(off) > range) { anchor = e.clientX - Math.sign(off) * range; this.steerAnchors.set(e.pointerId, anchor) }
+        const v = (e.clientX - anchor) / range
+        this.steerPointers.set(e.pointerId, Math.abs(v) < 0.08 ? 0 : v)
+        if (v !== 0) this.ui.tutorialSteered()
+        return
+      }
       if (this.mode !== 'build') return
       if (ptrs.size === 2) {
         const [a, b] = [...ptrs.values()]
@@ -1601,6 +1609,7 @@ export class Game {
       const p = ptrs.get(e.pointerId)
       ptrs.delete(e.pointerId)
       this.steerPointers.delete(e.pointerId)
+      this.steerAnchors.delete(e.pointerId)
       if (ptrs.size < 2) pinch0 = 0
       if (!p) return
       if (this.mode === 'build' && this.editor && !dragging && performance.now() - p.t < 600 && ptrs.size === 0) {
