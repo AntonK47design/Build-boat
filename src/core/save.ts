@@ -36,6 +36,8 @@ export interface SaveData {
   giftStone?: boolean
   /** Auto-switched into this world after its predecessor's harbor: dock points at the world changer. */
   worldSwitchHint?: number
+  /** The stranded penguin at the start of world 1 has been rescued once: it does not come back. */
+  penguinRescued?: boolean
   rescued: number
   bestTime: Record<number, number>
   crateReadyAt: number

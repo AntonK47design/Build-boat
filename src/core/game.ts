@@ -456,7 +456,7 @@ export class Game {
     // brand-new player: the starter raft breaks after ~20 s, so the wreck → build lesson comes early
     this.fragile = this.save.rides === 0 && this.world === 1
     if (this.fragile) this.ride!.boat.damageMult = FIRST_RIDE_DAMAGE
-    if (!this.endless && this.world === 1) this.spawnStranded()
+    if (!this.endless && this.world === 1 && !this.save.penguinRescued) this.spawnStranded()
     const st = stats(this.save.boat)
     if (st.blocks >= 100 && meta.unlock(this.save, 'boat_100')) this.ui.toastAchievement('boat_100')
     telemetry.first('first_ride_start', { mode: this.endless ? 'endless' : 'adventure' })
@@ -1318,6 +1318,7 @@ export class Game {
         this.stage.scene.attach(st.animal)
         const gold = 15 * this.wf
         ride.goldAnimals += gold
+        this.save.penguinRescued = true // a one-time welcome, saved with the ride result
         audio.play('checkpoint')
         this.particles.emit(at.clone().add(new THREE.Vector3(0, 0.5, 0)), 24, [0xffd34d, 0xffffff, 0x47b6e6], { speed: 5, up: 4, size: 0.2, life: 0.9 })
         this.ui.toast(this.ui.rescueText(gold), 'gold')
