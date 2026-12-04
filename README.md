@@ -27,7 +27,7 @@ bundled locally) and `playgama-bridge-config.json` sit side by side.
 
 | Area | Status |
 | ---- | ------ |
-| Build mode | Grid with face snapping, block budget (40 at start), placing a block you don't own buys it, block bar shows prices, boat stats (HP, steering, power, seats), 7 ready-made boats with 'buy & build', 3 save slots, live float meter, touch preview, mirror, rotate, undo, eraser, paint, 5 s still-water test |
+| Build mode | Grid with face snapping, block budget (40 at start), placing a block you don't own buys it, block bar shows prices, boat stats (HP, steering, power, seats), 7 ready-made boats with 'buy & build', 3 save slots, live float meter, touch preview, mirror, rotate, undo, eraser, paint |
 | Blocks | Wood, Plank, Foam, Stone, Rubber, Metal, Ice (slides off rocks), Gold (+1 % gold each, max 10 %), Obsidian (fireproof) + Seat, Rudder, Motor, Rocket, Balloon, Magnet, Cannon (auto-fires at crocodiles/floes), Shield (absorbs 50 damage per section), Cage (3 animals that never fall out) |
 | Ride | Per-block buoyancy, current along the river centre, drag, righting moment, steering (weak without rudder), motors, rockets (3 charges each), balloons, magnets |
 | Size trade-off | Agility depends on mass, rudders and motors (light boats sidestep up to ~4x faster than a huge stone barge); heavy boats are steadier in rapids/whirlpools and take less impact damage. Build plate grows mostly in length/height (max 7 wide); every river gap is at least 7.8 m |
@@ -43,7 +43,7 @@ bundled locally) and `playgama-bridge-config.json` sit side by side.
 | World 1 | 10 hand-built sections (rocks, drifting logs, snags, rapids, 4 waterfalls, narrows, curves), checkpoint gates, coin trails, harbor with chest |
 | Passengers | Penguin, Cat, Frog (jumps back aboard once per ride), Turtle (heavy, rarely falls), Chick trio, Golden hamster (rare chest find, doubles coins); seats are safe, deck animals give ×1.5 gold and fall off at 35°/45° tilt or hard hits, then paddle to shore |
 | Economy | Gold sources and prices from the GDD, unlocks by section/harbor, shop (blocks, parts, upgrades: shipyard, block budget, hull, magnet range, chest luck) |
-| Monetization | Interstitial only when returning to the dock from the result screen (from the 3rd ride; never on 'Ride again' / 'Upgrade raft') and on world change; how often is left to the Bridge (minimum delay), no game-side timer; rewarded: Gold ×2, Repair & continue, Captain's crate (5 min cooldown), chest bonus – hidden when unsupported |
+| Monetization | Interstitial only when returning to the dock from the result screen (not in the first 5 rides, then on every 3rd ride; never on 'Ride again' / 'Upgrade raft') and on world change; how often is left to the Bridge (minimum delay), no game-side timer; rewarded: Gold ×2, Repair & continue, Captain's crate (5 min cooldown), chest bonus – hidden when unsupported |
 | Bridge | Loaded first, `initialize()` before engine, `platform.language`, storage only via Bridge (one key, read once), audio/pause events, `game_ready` once the dock is playable, analytics events from the GDD |
 | UI | HTML/CSS overlay, own icon set, portrait + landscape, touch/mouse/keyboard, 44 px touch targets, English (German strings kept in `src/i18n/de.json`, disabled), settings (music, effects, vibration, graphics low/medium/high/auto) |
 | Tutorial | 4 steps: hand on "Set sail", steering arrows, shop → buy 5 wood, place 3 blocks |

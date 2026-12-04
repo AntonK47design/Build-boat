@@ -228,7 +228,6 @@ export class UI {
       </div>
       <div class="buildgo">
         <button data-a="templates">${icon('folder')} ${t('templates')}</button>
-        <button class="blue" data-a="test">${icon('wave')} ${t('test')}</button>
         <button data-a="build-done" id="btn-build-done">${icon('check')} ${t('back')}</button>
         <button class="primary" data-a="build-go" id="btn-build-go">${icon('play')} ${t('go')}</button>
       </div>
@@ -1090,11 +1089,13 @@ export class UI {
 
   /**
    * Interstitial only when the player goes back to the dock (a real pause), never in the
-   * core loop (ride again / upgrade raft) and not before the third ride. How often is up to
+   * core loop (ride again / upgrade raft), not in the first rides and not on every return. How often is up to
    * the Bridge (minimum delay between interstitials), the game keeps no timer of its own.
    */
   private resultInterstitial() {
-    if (this.s.rides > 2) platform.interstitial('after_result')
+    // placement, not a timer: none in the first 5 rides, then only every 3rd trip back to the dock
+    const r = this.s.rides
+    if (r > 5 && r % 3 === 0) platform.interstitial('after_result')
   }
 
   // ================================================================ tutorial
