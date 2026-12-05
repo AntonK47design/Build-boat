@@ -10,13 +10,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@dimforge/rapier3d-compat": "0.19.3",
+    "@dimforge/rapier3d": "0.19.3",
     "@playgama/bridge": "2.4.4",
     "three": "0.180.0"
   },
   "devDependencies": {
     "@types/three": "0.180.0",
     "typescript": "5.9.3",
-    "vite": "7.1.12"
+    "vite": "7.1.12",
+    "vite-plugin-wasm": "3.6.0"
   }
 }

@@ -6,7 +6,7 @@ animal passengers safely to the harbor. Built from the Game Design Document
 
 Play: https://antonk47design.github.io/Build-boat/ (deployed by `.github/workflows/deploy.yml` on every push to the branches listed there)
 
-Stack: Three.js · Rapier (WASM) · TypeScript · Vite · Playgama Bridge.
+Stack: Three.js · Rapier (WASM, loaded as a real .wasm file via vite-plugin-wasm) · TypeScript · Vite · Playgama Bridge.
 
 ## Run
 

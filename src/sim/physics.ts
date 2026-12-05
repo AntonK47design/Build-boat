@@ -1,13 +1,13 @@
-import RAPIER from '@dimforge/rapier3d-compat'
+// Non-compat Rapier: the WASM is a separate file, instantiated when this module loads (top-level await)
+import * as RAPIER from '@dimforge/rapier3d'
 
 export { RAPIER }
 export type World = RAPIER.World
 
 export const FIXED_DT = 1 / 60
 
-export async function initPhysics(): Promise<void> {
-  await RAPIER.init()
-}
+/** Kept for the boot sequence: the WASM is already initialized once this module has loaded. */
+export async function initPhysics(): Promise<void> {}
 
 /** Collider user data: what a collider represents. */
 export type ColliderTag =
